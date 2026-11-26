@@ -1,0 +1,77 @@
+@import "tailwindcss";
+
+@theme {
+  --color-primary: #6366F1;
+  --color-primary-hover: #4F46E5;
+  --color-primary-subtle: #EEF2FF;
+  
+  --color-border: #E2E8F0;
+  --color-border-strong: #CBD5E1;
+  
+  --color-bg-main: #F8FAFC;
+  --color-bg-surface: #FFFFFF;
+  --color-bg-surface-subtle: #F1F5F9;
+  
+  --color-text-main: #0F172A;
+  --color-text-secondary: #475569;
+  --color-text-muted: #94A3B8;
+
+  --color-method-get: #16A34A;
+  --color-method-post: #EA580C;
+  --color-method-put: #2563EB;
+  --color-method-patch: #7C3AED;
+  --color-method-del: #DC2626;
+
+  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --font-brand: 'Sora', sans-serif;
+}
+
+@layer base {
+  body {
+    @apply font-sans bg-bg-main text-text-main text-[14px] antialiased;
+  }
+}
+
+/* Base custom utilities */
+@layer utilities {
+  .method-get { color: #16A34A; }
+  .method-post { color: #EA580C; }
+  .method-put { color: #2563EB; }
+  .method-patch { color: #7C3AED; }
+  .method-del { color: #DC2626; }
+}
+
+@layer components {
+  .btn-primary {
+    @apply bg-primary hover:bg-primary-hover text-white rounded-lg px-4 py-2 flex items-center justify-center gap-2 font-medium transition-colors cursor-pointer shadow-xs;
+  }
+  
+  .btn-secondary {
+    @apply flex items-center justify-center gap-2 py-[6px] px-3 border border-border rounded-lg bg-bg-surface font-medium text-text-secondary hover:bg-bg-surface-subtle hover:text-text-main transition-colors cursor-pointer shadow-2xs;
+  }
+  
+  .btn-ghost {
+    @apply flex items-center justify-center rounded-md text-text-secondary hover:bg-bg-surface-subtle hover:text-text-main transition-colors cursor-pointer;
+  }
+  
+  .input-base {
+    @apply border-none outline-none bg-transparent text-text-main placeholder-text-muted;
+  }
+}
+
+/* Dark mode adjustments */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg-main: #0F172A;
+    --color-bg-surface: #111827;
+    --color-bg-surface-subtle: #1E293B;
+    --color-border: #334155;
+    --color-text-main: #F8FAFC;
+    --color-text-secondary: #CBD5E1;
+    --color-text-muted: #64748B;
+    --color-primary: #818CF8;
+    --color-primary-hover: #6366F1;
+    --color-primary-subtle: rgba(99, 102, 241, 0.1);
+  }
+}
