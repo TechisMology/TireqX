@@ -1,0 +1,263 @@
+import { invoke } from '@tauri-apps/api/core';
+
+export type BodyType =
+  | 'none'
+  | 'json'
+  | 'form-data'
+  | 'x-www-form-urlencoded'
+  | 'raw'
+  | 'binary';
+
+export type AuthType = 'none' | 'bearer' | 'basic' | 'api-key';
+
+export interface AuthConfig {
+  authType: AuthType;
+  token: string;
+  username: string;
+  password: string;
+  apiKeyName: string;
+  apiKeyValue: string;
+  apiKeyIn: 'header' | 'query';
+}
+
+export interface KeyValueRow {
+  id: string;
+  enabled: boolean;
+  key: string;
+  value: string;
+  description: string;
+}
+
+export interface FormDataRow {
+  id: string;
+  enabled: boolean;
+  key: string;
+  fieldType: 'text' | 'file';
+  value: string;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  fileBase64: string;
+  description: string;
+}
+
+export interface BinaryFilePayload {
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  fileBase64: string;
+}
+
+export interface RequestItem {
+  id: string;
+  collectionId: string;
+  name: string;
+  method: string;
+  url: string;
+  params: KeyValueRow[];
+  headers: KeyValueRow[];
+  bodyType: string;
+  bodyContent: string;
+  rawContentType: string;
+  formData: FormDataRow[];
+  urlEncoded: KeyValueRow[];
+  binaryFile: BinaryFilePayload | null;
+  auth: AuthConfig;
+  sortOrder: number;
+  updatedAt: number;
+}
+
+export interface CollectionWithRequests {
+  id: string;
+  name: string;
+  sortOrder: number;
+  createdAt: number;
+  requests: RequestItem[];
+}
+
+export interface EnvironmentVar {
+  id: string;
+  enabled: boolean;
+  key: string;
+  value: string;
+}
+
+export interface EnvironmentItem {
+  id: string;
+  name: string;
+  variables: EnvironmentVar[];
+  isActive: boolean;
+  updatedAt: number;
+}
+
+export interface HttpRequestPayload {
+  method: string;
+  url: string;
+  params: KeyValueRow[];
+  headers: KeyValueRow[];
+  bodyType: string;
+  bodyContent: string;
+  rawContentType: string;
+  formData: FormDataRow[];
+  urlEncoded: KeyValueRow[];
+  binaryFile: BinaryFilePayload | null;
+  auth: AuthConfig;
+  timeoutMs?: number;
+}
+
+export interface HttpHeader {
+  key: string;
+  value: string;
+}
+
+export interface ResponseTiming {
+  ttfbMs: number;
+  downloadMs: number;
+  totalMs: number;
+}
+
+export interface HttpResponsePayload {
+  status: number;
+  statusText: string;
+  headers: HttpHeader[];
+  body: string;
+  durationMs: number;
+  sizeBytes: number;
+  headerBytes?: number;
+  timing?: ResponseTiming | null;
+  finalUrl?: string;
+}
+
+export interface HistoryItem {
+  id: string;
+  method: string;
+  url: string;
+  status: number | null;
+  statusText: string | null;
+  durationMs: number | null;
+  sizeBytes: number | null;
+  request: HttpRequestPayload;
+  response: HttpResponsePayload | null;
+  createdAt: number;
+}
+
+/**
+ * Checks whether the application is running inside a Tauri desktop runtime.
+ * @returns {boolean} True when Tauri internals are present on `window`.
+ */
+export function isTauri(): boolean {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+}
+
+/**
+ * Fetches all saved collections along with their nested requests from SQLite.
+ * @returns {Promise<CollectionWithRequests[]>} List of collections and requests.
+ */
+export async function getCollections(): Promise<CollectionWithRequests[]> {
+  if (!isTauri()) return [];
+  return invoke<CollectionWithRequests[]>('get_collections');
+}
+
+/**
+ * Creates a new collection in SQLite.
+ * @param {string} name - Display name for the new collection.
+ * @returns {Promise<CollectionWithRequests>} Newly created collection record.
+ */
+export async function createCollection(name: string): Promise<CollectionWithRequests> {
+  return invoke<CollectionWithRequests>('create_collection', { name });
+}
+
+/**
+ * Deletes a collection and its associated requests by ID.
+ * @param {string} id - Collection ID to remove.
+ * @returns {Promise<void>}
+ */
+export async function deleteCollection(id: string): Promise<void> {
+  return invoke('delete_collection', { id });
+}
+
+/**
+ * Inserts or updates a saved request in SQLite.
+ * @param {RequestItem} request - Full request configuration to persist.
+ * @returns {Promise<RequestItem>} Persisted request item with normalized ID.
+ */
+export async function saveRequest(request: RequestItem): Promise<RequestItem> {
+  return invoke<RequestItem>('save_request', { request });
+}
+
+/**
+ * Deletes a saved request from SQLite by ID.
+ * @param {string} id - Request ID to delete.
+ * @returns {Promise<void>}
+ */
+export async function deleteRequest(id: string): Promise<void> {
+  return invoke('delete_request', { id });
+}
+
+/**
+ * Retrieves all saved environments and their variables from SQLite.
+ * @returns {Promise<EnvironmentItem[]>} List of stored environments.
+ */
+export async function getEnvironments(): Promise<EnvironmentItem[]> {
+  if (!isTauri()) return [];
+  return invoke<EnvironmentItem[]>('get_environments');
+}
+
+/**
+ * Creates or updates an environment and its variables in SQLite.
+ * @param {EnvironmentItem} env - Environment item to save.
+ * @returns {Promise<EnvironmentItem>} Saved environment item.
+ */
+export async function saveEnvironment(env: EnvironmentItem): Promise<EnvironmentItem> {
+  return invoke<EnvironmentItem>('save_environment', { env });
+}
+
+/**
+ * Sets the active environment ID in SQLite, or clears it when `null` is passed.
+ * @param {string | null} id - Target environment ID, or `null` for no environment.
+ * @returns {Promise<void>}
+ */
+export async function setActiveEnvironment(id: string | null): Promise<void> {
+  if (!isTauri()) return;
+  return invoke('set_active_environment', { id });
+}
+
+/**
+ * Deletes an environment from SQLite by ID.
+ * @param {string} id - Environment ID to remove.
+ * @returns {Promise<void>}
+ */
+export async function deleteEnvironment(id: string): Promise<void> {
+  return invoke('delete_environment', { id });
+}
+
+/**
+ * Fetches recent HTTP request history entries from SQLite.
+ * @param {number} [limit=50] - Maximum number of history entries to return.
+ * @returns {Promise<HistoryItem[]>} Ordered list of history records (newest first).
+ */
+export async function getHistory(limit = 50): Promise<HistoryItem[]> {
+  if (!isTauri()) return [];
+  return invoke<HistoryItem[]>('get_history', { limit });
+}
+
+/**
+ * Clears all stored HTTP execution history records from SQLite.
+ * @returns {Promise<void>}
+ */
+export async function clearHistory(): Promise<void> {
+  if (!isTauri()) return;
+  return invoke('clear_history');
+}
+
+/**
+ * Executes an HTTP request through the Rust `reqwest` backend and records history.
+ * @param {HttpRequestPayload} payload - Request method, URL, params, headers, auth, and body.
+ * @returns {Promise<HttpResponsePayload>} Response status, headers, body, timing, and size.
+ */
+export async function sendHttpRequest(payload: HttpRequestPayload): Promise<HttpResponsePayload> {
+  if (!isTauri()) {
+    throw new Error('HTTP runner membutuhkan runtime desktop Tauri (`bun run tauri dev`).');
+  }
+  return invoke<HttpResponsePayload>('send_http_request', { payload });
+}

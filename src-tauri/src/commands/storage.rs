@@ -1,0 +1,381 @@
+use crate::db::{next_id, now_ms, DbState};
+use crate::models::{
+    default_raw_content_type, AuthConfig, BodyConfig, CollectionWithRequests, EnvironmentItem,
+    EnvironmentVar, HistoryItem, HttpRequestPayload, HttpResponsePayload, KeyValueRow, RequestItem,
+};
+use rusqlite::params;
+use tauri::State;
+
+/// Fetches all collections along with their nested requests ordered by sort order.
+#[tauri::command]
+pub fn get_collections(state: State<'_, DbState>) -> Result<Vec<CollectionWithRequests>, String> {
+    let conn = state.0.lock().map_err(|e| format!("DB lock error: {e}"))?;
+
+    let mut col_stmt = conn
+        .prepare("SELECT id, name, sort_order, created_at FROM collections ORDER BY sort_order ASC, created_at ASC")
+        .map_err(|e| format!("Failed to prepare collections query: {e}"))?;
+
+    let collections = col_stmt
+        .query_map([], |row| {
+            Ok(CollectionWithRequests {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                sort_order: row.get(2)?,
+                created_at: row.get(3)?,
+                requests: Vec::new(),
+            })
+        })
+        .map_err(|e| format!("Failed to query collections: {e}"))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("Failed to read collection rows: {e}"))?;
+
+    let mut req_stmt = conn
+        .prepare(
+            "SELECT id, collection_id, name, method, url, params_json, headers_json, body_type, body_content, body_config_json, auth_json, sort_order, updated_at
+             FROM requests ORDER BY sort_order ASC, updated_at ASC",
+        )
+        .map_err(|e| format!("Failed to prepare requests query: {e}"))?;
+
+    let requests = req_stmt
+        .query_map([], |row| {
+            let params_json: String = row.get(5)?;
+            let headers_json: String = row.get(6)?;
+            let body_config_json: String = row.get(9)?;
+            let auth_json: String = row.get(10)?;
+
+            let params: Vec<KeyValueRow> = serde_json::from_str(&params_json).unwrap_or_default();
+            let headers: Vec<KeyValueRow> = serde_json::from_str(&headers_json).unwrap_or_default();
+            let body_config: BodyConfig =
+                serde_json::from_str(&body_config_json).unwrap_or_default();
+            let auth: AuthConfig = serde_json::from_str(&auth_json).unwrap_or_default();
+
+            Ok(RequestItem {
+                id: row.get(0)?,
+                collection_id: row.get(1)?,
+                name: row.get(2)?,
+                method: row.get(3)?,
+                url: row.get(4)?,
+                params,
+                headers,
+                body_type: row.get(7)?,
+                body_content: row.get(8)?,
+                raw_content_type: body_config.raw_content_type,
+                form_data: body_config.form_data,
+                url_encoded: body_config.url_encoded,
+                binary_file: body_config.binary_file,
+                auth,
+                sort_order: row.get(11)?,
+                updated_at: row.get(12)?,
+            })
+        })
+        .map_err(|e| format!("Failed to query requests: {e}"))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("Failed to read request rows: {e}"))?;
+
+    let mut result = collections;
+    for req in requests {
+        if let Some(col) = result.iter_mut().find(|c| c.id == req.collection_id) {
+            col.requests.push(req);
+        }
+    }
+
+    Ok(result)
+}
+
+/// Creates a new collection in SQLite and returns the created record.
+#[tauri::command]
+pub fn create_collection(
+    state: State<'_, DbState>,
+    name: String,
+) -> Result<CollectionWithRequests, String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err("Collection name cannot be empty".to_string());
+    }
+
+    let conn = state.0.lock().map_err(|e| format!("DB lock error: {e}"))?;
+    let id = next_id("col");
+    let ts = now_ms();
+    let max_order: i64 = conn
+        .query_row(
+            "SELECT COALESCE(MAX(sort_order), -1) FROM collections",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(-1);
+
+    conn.execute(
+        "INSERT INTO collections (id, name, sort_order, created_at) VALUES (?1, ?2, ?3, ?4)",
+        params![id, trimmed, max_order + 1, ts],
+    )
+    .map_err(|e| format!("Failed to insert collection: {e}"))?;
+
+    Ok(CollectionWithRequests {
+        id,
+        name: trimmed.to_string(),
+        sort_order: max_order + 1,
+        created_at: ts,
+        requests: Vec::new(),
+    })
+}
+
+/// Deletes a collection and cascades deletion to its requests.
+#[tauri::command]
+pub fn delete_collection(state: State<'_, DbState>, id: String) -> Result<(), String> {
+    let conn = state.0.lock().map_err(|e| format!("DB lock error: {e}"))?;
+    conn.execute("DELETE FROM collections WHERE id = ?1", params![id])
+        .map_err(|e| format!("Failed to delete collection: {e}"))?;
+    Ok(())
+}
+
+/// Inserts or updates a saved request including params, headers, body, and auth config.
+#[tauri::command]
+pub fn save_request(
+    state: State<'_, DbState>,
+    mut request: RequestItem,
+) -> Result<RequestItem, String> {
+    let conn = state.0.lock().map_err(|e| format!("DB lock error: {e}"))?;
+
+    if request.id.trim().is_empty() {
+        request.id = next_id("req");
+    }
+    request.updated_at = now_ms();
+
+    let params_json = serde_json::to_string(&request.params)
+        .map_err(|e| format!("Failed to serialize params: {e}"))?;
+    let headers_json = serde_json::to_string(&request.headers)
+        .map_err(|e| format!("Failed to serialize headers: {e}"))?;
+
+    let body_config = BodyConfig {
+        raw_content_type: if request.raw_content_type.trim().is_empty() {
+            default_raw_content_type()
+        } else {
+            request.raw_content_type.clone()
+        },
+        form_data: request.form_data.clone(),
+        url_encoded: request.url_encoded.clone(),
+        binary_file: request.binary_file.clone(),
+    };
+    let body_config_json = serde_json::to_string(&body_config)
+        .map_err(|e| format!("Failed to serialize body config: {e}"))?;
+    let auth_json = serde_json::to_string(&request.auth)
+        .map_err(|e| format!("Failed to serialize auth config: {e}"))?;
+
+    conn.execute(
+        "INSERT INTO requests (id, collection_id, name, method, url, params_json, headers_json, body_type, body_content, body_config_json, auth_json, sort_order, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+         ON CONFLICT(id) DO UPDATE SET
+           collection_id = excluded.collection_id,
+           name = excluded.name,
+           method = excluded.method,
+           url = excluded.url,
+           params_json = excluded.params_json,
+           headers_json = excluded.headers_json,
+           body_type = excluded.body_type,
+           body_content = excluded.body_content,
+           body_config_json = excluded.body_config_json,
+           auth_json = excluded.auth_json,
+           sort_order = excluded.sort_order,
+           updated_at = excluded.updated_at",
+        params![
+            request.id,
+            request.collection_id,
+            request.name,
+            request.method,
+            request.url,
+            params_json,
+            headers_json,
+            request.body_type,
+            request.body_content,
+            body_config_json,
+            auth_json,
+            request.sort_order,
+            request.updated_at,
+        ],
+    )
+    .map_err(|e| format!("Failed to save request: {e}"))?;
+
+    Ok(request)
+}
+
+/// Deletes a saved request by its identifier.
+#[tauri::command]
+pub fn delete_request(state: State<'_, DbState>, id: String) -> Result<(), String> {
+    let conn = state.0.lock().map_err(|e| format!("DB lock error: {e}"))?;
+    conn.execute("DELETE FROM requests WHERE id = ?1", params![id])
+        .map_err(|e| format!("Failed to delete request: {e}"))?;
+    Ok(())
+}
+
+/// Fetches all configured environments from SQLite.
+#[tauri::command]
+pub fn get_environments(state: State<'_, DbState>) -> Result<Vec<EnvironmentItem>, String> {
+    let conn = state.0.lock().map_err(|e| format!("DB lock error: {e}"))?;
+
+    let mut stmt = conn
+        .prepare("SELECT id, name, variables_json, is_active, updated_at FROM environments ORDER BY updated_at ASC")
+        .map_err(|e| format!("Failed to prepare environments query: {e}"))?;
+
+    let rows = stmt
+        .query_map([], |row| {
+            let vars_json: String = row.get(2)?;
+            let variables: Vec<EnvironmentVar> =
+                serde_json::from_str(&vars_json).unwrap_or_default();
+            let active_int: i64 = row.get(3)?;
+            Ok(EnvironmentItem {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                variables,
+                is_active: active_int != 0,
+                updated_at: row.get(4)?,
+            })
+        })
+        .map_err(|e| format!("Failed to query environments: {e}"))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("Failed to read environment rows: {e}"))?;
+
+    Ok(rows)
+}
+
+/// Inserts or updates an environment and its variable list.
+#[tauri::command]
+pub fn save_environment(
+    state: State<'_, DbState>,
+    mut env: EnvironmentItem,
+) -> Result<EnvironmentItem, String> {
+    let trimmed = env.name.trim();
+    if trimmed.is_empty() {
+        return Err("Environment name cannot be empty".to_string());
+    }
+    env.name = trimmed.to_string();
+
+    let conn = state.0.lock().map_err(|e| format!("DB lock error: {e}"))?;
+    if env.id.trim().is_empty() {
+        env.id = next_id("env");
+    }
+    env.updated_at = now_ms();
+
+    let vars_json = serde_json::to_string(&env.variables)
+        .map_err(|e| format!("Failed to serialize variables: {e}"))?;
+
+    if env.is_active {
+        conn.execute("UPDATE environments SET is_active = 0", [])
+            .map_err(|e| format!("Failed to reset active environment: {e}"))?;
+    }
+
+    conn.execute(
+        "INSERT INTO environments (id, name, variables_json, is_active, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(id) DO UPDATE SET
+           name = excluded.name,
+           variables_json = excluded.variables_json,
+           is_active = excluded.is_active,
+           updated_at = excluded.updated_at",
+        params![
+            env.id,
+            env.name,
+            vars_json,
+            if env.is_active { 1 } else { 0 },
+            env.updated_at
+        ],
+    )
+    .map_err(|e| format!("Failed to save environment: {e}"))?;
+
+    Ok(env)
+}
+
+/// Sets the active environment by ID, or clears active selection when `None`.
+#[tauri::command]
+pub fn set_active_environment(state: State<'_, DbState>, id: Option<String>) -> Result<(), String> {
+    let conn = state.0.lock().map_err(|e| format!("DB lock error: {e}"))?;
+    conn.execute("UPDATE environments SET is_active = 0", [])
+        .map_err(|e| format!("Failed to clear active environment: {e}"))?;
+
+    if let Some(env_id) = id {
+        conn.execute(
+            "UPDATE environments SET is_active = 1 WHERE id = ?1",
+            params![env_id],
+        )
+        .map_err(|e| format!("Failed to set active environment: {e}"))?;
+    }
+
+    Ok(())
+}
+
+/// Deletes an environment by ID.
+#[tauri::command]
+pub fn delete_environment(state: State<'_, DbState>, id: String) -> Result<(), String> {
+    let conn = state.0.lock().map_err(|e| format!("DB lock error: {e}"))?;
+    conn.execute("DELETE FROM environments WHERE id = ?1", params![id])
+        .map_err(|e| format!("Failed to delete environment: {e}"))?;
+    Ok(())
+}
+
+/// Fetches recent HTTP request history entries ordered newest first.
+#[tauri::command]
+pub fn get_history(
+    state: State<'_, DbState>,
+    limit: Option<usize>,
+) -> Result<Vec<HistoryItem>, String> {
+    let conn = state.0.lock().map_err(|e| format!("DB lock error: {e}"))?;
+    let max_rows = limit.unwrap_or(50) as i64;
+
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, method, url, status, status_text, duration_ms, size_bytes, request_json, response_json, created_at
+             FROM history ORDER BY created_at DESC LIMIT ?1",
+        )
+        .map_err(|e| format!("Failed to prepare history query: {e}"))?;
+
+    let rows = stmt
+        .query_map(params![max_rows], |row| {
+            let req_json: String = row.get(7)?;
+            let res_json: Option<String> = row.get(8)?;
+
+            let request: HttpRequestPayload =
+                serde_json::from_str(&req_json).unwrap_or(HttpRequestPayload {
+                    method: row.get(1)?,
+                    url: row.get(2)?,
+                    params: Vec::new(),
+                    headers: Vec::new(),
+                    body_type: "none".into(),
+                    body_content: String::new(),
+                    raw_content_type: default_raw_content_type(),
+                    form_data: Vec::new(),
+                    url_encoded: Vec::new(),
+                    binary_file: None,
+                    auth: AuthConfig::default(),
+                    timeout_ms: None,
+                });
+
+            let response: Option<HttpResponsePayload> =
+                res_json.and_then(|s| serde_json::from_str(&s).ok());
+
+            Ok(HistoryItem {
+                id: row.get(0)?,
+                method: row.get(1)?,
+                url: row.get(2)?,
+                status: row.get::<_, Option<i64>>(3)?.map(|v| v as u16),
+                status_text: row.get(4)?,
+                duration_ms: row.get::<_, Option<i64>>(5)?.map(|v| v as u64),
+                size_bytes: row.get::<_, Option<i64>>(6)?.map(|v| v as usize),
+                request,
+                response,
+                created_at: row.get(9)?,
+            })
+        })
+        .map_err(|e| format!("Failed to query history: {e}"))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("Failed to read history rows: {e}"))?;
+
+    Ok(rows)
+}
+
+/// Clears all saved entries from the request history table.
+#[tauri::command]
+pub fn clear_history(state: State<'_, DbState>) -> Result<(), String> {
+    let conn = state.0.lock().map_err(|e| format!("DB lock error: {e}"))?;
+    conn.execute("DELETE FROM history", [])
+        .map_err(|e| format!("Failed to clear history: {e}"))?;
+    Ok(())
+}

@@ -21,6 +21,14 @@
   --color-method-put: #2563EB;
   --color-method-patch: #7C3AED;
   --color-method-del: #DC2626;
+  --color-method-head: #0D9488;
+  --color-method-options: #0284C7;
+
+  --color-json-key: #A21CAF;
+  --color-json-string: #15803D;
+  --color-json-number: #0369A1;
+  --color-json-boolean: #C2410C;
+  --color-json-null: #BE123C;
 
   --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
@@ -35,34 +43,240 @@
 
 /* Base custom utilities */
 @layer utilities {
-  .method-get { color: #16A34A; }
-  .method-post { color: #EA580C; }
-  .method-put { color: #2563EB; }
-  .method-patch { color: #7C3AED; }
-  .method-del { color: #DC2626; }
+  .method-get     { color: var(--color-method-get); }
+  .method-post    { color: var(--color-method-post); }
+  .method-put     { color: var(--color-method-put); }
+  .method-patch   { color: var(--color-method-patch); }
+  .method-del     { color: var(--color-method-del); }
+  .method-head    { color: var(--color-method-head); }
+  .method-options { color: var(--color-method-options); }
+
+  .no-scrollbar {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 @layer components {
+  /* ── Buttons ── */
   .btn-primary {
     @apply bg-primary hover:bg-primary-hover text-white rounded-lg px-4 py-2 flex items-center justify-center gap-2 font-medium transition-colors cursor-pointer shadow-xs;
   }
-  
+
   .btn-secondary {
     @apply flex items-center justify-center gap-2 py-[6px] px-3 border border-border rounded-lg bg-bg-surface font-medium text-text-secondary hover:bg-bg-surface-subtle hover:text-text-main transition-colors cursor-pointer shadow-2xs;
   }
-  
+
   .btn-ghost {
     @apply flex items-center justify-center rounded-md text-text-secondary hover:bg-bg-surface-subtle hover:text-text-main transition-colors cursor-pointer;
   }
-  
+
+  .btn-icon {
+    @apply flex items-center justify-center w-7 h-7 p-1 rounded-md text-text-secondary hover:bg-bg-surface-subtle hover:text-text-main transition-colors cursor-pointer shrink-0;
+  }
+
+  .btn-icon-outline {
+    @apply flex items-center justify-center w-7 h-7 p-1 rounded-lg border border-border bg-bg-surface text-text-secondary hover:bg-bg-surface-subtle hover:text-text-main transition-colors cursor-pointer shrink-0 shadow-2xs;
+  }
+
+  .btn-icon-primary {
+    @apply w-full bg-primary hover:bg-primary-hover text-white rounded-lg p-2 flex items-center justify-center shadow-xs transition-colors cursor-pointer;
+  }
+
+  .btn-chip {
+    @apply flex items-center gap-1.5 py-1 px-2.5 border border-border rounded-lg bg-bg-surface text-[12px] font-medium text-text-main hover:bg-bg-surface-subtle shadow-2xs transition-colors cursor-pointer;
+  }
+
+  /* ── Inputs & Cards ── */
   .input-base {
     @apply border-none outline-none bg-transparent text-text-main placeholder-text-muted;
   }
+
+  .input-box {
+    @apply flex items-center gap-2 bg-bg-surface border border-border rounded-lg px-2.5 py-1.5 text-text-muted focus-within:border-primary focus-within:ring-1 focus-within:ring-primary/20 shadow-2xs transition-all;
+  }
+
+  .config-card {
+    @apply border border-border rounded-lg p-4 bg-bg-surface shadow-2xs;
+  }
+
+  .empty-dashed-box {
+    @apply border border-dashed border-border rounded-lg p-6 text-center text-[12px] text-text-muted bg-bg-surface;
+  }
+
+  .segmented-group {
+    @apply flex flex-wrap bg-bg-surface p-0.5 rounded-lg border border-border text-[12px];
+  }
+
+  .segmented-btn {
+    @apply px-2.5 py-0.5 rounded-md font-medium text-text-secondary hover:text-text-main cursor-pointer transition-colors;
+  }
+
+  .segmented-btn-active {
+    @apply bg-primary-subtle text-primary font-semibold hover:text-primary;
+  }
+
+  .kbd-badge {
+    @apply shrink-0 border border-border bg-bg-main text-text-muted px-1.5 py-0.5 rounded font-mono text-[10px] leading-none;
+  }
+
+  /* ── Dropdowns ── */
+  .dropdown-menu {
+    @apply absolute top-full mt-1.5 z-50 min-w-[150px] bg-bg-surface border border-border rounded-lg shadow-lg p-1 flex flex-col gap-0.5;
+  }
+
+  .dropdown-item {
+    @apply w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md text-[12px] font-medium text-text-secondary hover:bg-bg-surface-subtle hover:text-text-main transition-colors cursor-pointer text-left;
+  }
+
+  .dropdown-item-active {
+    @apply bg-primary-subtle text-text-main font-semibold;
+  }
+
+  /* ── Navigation Rail & Drawer ── */
+  .nav-rail {
+    @apply w-[52px] min-w-[52px] px-2 bg-bg-surface-subtle border-r border-border flex flex-col justify-between py-3.5 shrink-0;
+  }
+
+  .nav-rail-btn {
+    @apply flex items-center justify-center p-2 rounded-lg transition-colors cursor-pointer w-full text-text-secondary hover:bg-bg-surface hover:text-text-main;
+  }
+
+  .nav-rail-btn-active {
+    @apply bg-primary-subtle text-primary hover:bg-primary-subtle hover:text-primary;
+  }
+
+  .drawer-panel {
+    @apply relative min-w-0 bg-bg-surface border-r border-border flex flex-col shrink-0;
+  }
+
+  .resize-handle-x {
+    @apply absolute top-0 -right-[3px] w-[6px] h-full cursor-col-resize z-20 hover:bg-primary/40 transition-colors;
+  }
+
+  .resize-handle-y {
+    @apply absolute -top-[3px] left-0 h-[6px] w-full cursor-row-resize z-20 hover:bg-primary/40 transition-colors;
+  }
+
+  .resize-handle-active {
+    @apply bg-primary/60;
+  }
+
+  .panel-header {
+    @apply p-3.5 border-b border-border/50 flex justify-between items-center;
+  }
+
+  .panel-title {
+    @apply font-semibold text-text-main text-[14px];
+  }
+
+  .panel-toolbar {
+    @apply p-2 border-t border-border flex items-center gap-1 text-text-muted bg-bg-surface-subtle/40;
+  }
+
+  /* ── Tree & Empty States ── */
+  .tree-folder-btn {
+    @apply w-full flex items-center gap-1.5 py-1.5 px-2 text-text-main hover:bg-bg-surface-subtle rounded-md cursor-pointer text-[13px] font-medium transition-colors text-left;
+  }
+
+  .tree-item {
+    @apply flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer text-[12px] text-text-secondary hover:bg-bg-surface-subtle hover:text-text-main transition-colors;
+  }
+
+  .tree-item-active {
+    @apply bg-primary-subtle/50 text-text-main font-medium;
+  }
+
+  .empty-state {
+    @apply flex-1 flex flex-col items-center justify-center gap-2 text-text-muted p-6 text-center;
+  }
+
+  /* ── Tabs ── */
+  .tab-bar {
+    @apply flex justify-between items-center px-3 bg-bg-surface border-b border-border select-none overflow-hidden shrink-0;
+  }
+
+  .tab-list {
+    @apply flex gap-1 overflow-x-auto min-w-0 flex-1 scroll-smooth;
+  }
+
+  .tab-item {
+    @apply px-3 h-9 flex items-center gap-2 text-[13px] font-medium border-b-2 border-transparent text-text-secondary hover:text-text-main transition-colors cursor-pointer whitespace-nowrap shrink-0;
+  }
+
+  .tab-item-active {
+    @apply border-primary text-primary hover:text-primary;
+  }
+
+  .tab-scroll-btn {
+    @apply flex items-center justify-center w-6 h-6 rounded-md border border-border bg-bg-surface-subtle/60 text-text-secondary hover:bg-bg-surface-subtle hover:text-text-main transition-colors cursor-pointer shrink-0;
+  }
+
+  .tab-badge {
+    @apply bg-bg-surface-subtle text-text-secondary px-1.5 py-0.5 rounded-full text-[10px] font-medium;
+  }
+
+  .req-tab {
+    @apply flex items-center gap-2.5 px-3.5 h-full border-r border-border cursor-pointer text-[13px] font-medium bg-bg-main text-text-secondary hover:bg-bg-surface-subtle transition-colors shrink-0;
+  }
+
+  .req-tab-active {
+    @apply bg-bg-surface text-text-main border-t-2 border-t-primary hover:bg-bg-surface;
+  }
+
+  /* ── Key-Value Table ── */
+  .kv-table-wrap {
+    @apply border border-border rounded-lg overflow-hidden bg-bg-surface shadow-2xs;
+  }
+
+  .kv-thead-row {
+    @apply bg-bg-main border-b border-border text-[11px] font-semibold text-text-secondary uppercase tracking-wider;
+  }
+
+  .kv-row {
+    @apply hover:bg-bg-surface-subtle/30 transition-colors;
+  }
+
+  .kv-input {
+    @apply border-none outline-none bg-transparent text-text-main placeholder-text-muted w-full py-1 text-[13px];
+  }
+
+  /* ── Response & JSON Viewer ── */
+  .json-viewer {
+    @apply flex-1 overflow-auto py-2 px-3 text-[13px] leading-[1.6] font-mono bg-bg-surface select-text;
+  }
+
+  .json-line {
+    @apply flex items-start hover:bg-bg-surface-subtle/50 rounded-xs px-1 -mx-1 transition-colors;
+  }
+
+  .json-gutter {
+    @apply flex items-center justify-end gap-1 w-14 pr-3 shrink-0 select-none text-text-muted text-[12px];
+  }
+
+  .json-fold-btn {
+    @apply flex items-center justify-center w-4 h-4 rounded-xs text-text-muted hover:text-text-main hover:bg-bg-surface-subtle cursor-pointer transition-colors;
+  }
+
+  .json-summary {
+    @apply ml-2 px-1.5 py-0.5 rounded bg-bg-surface-subtle text-[11px] text-text-muted select-none cursor-pointer hover:text-text-main;
+  }
+
+  .json-key     { color: var(--color-json-key); }
+  .json-string  { color: var(--color-json-string); }
+  .json-number  { color: var(--color-json-number); }
+  .json-boolean { color: var(--color-json-boolean); font-weight: 500; }
+  .json-null    { color: var(--color-json-null); font-style: italic; }
+  .json-bracket { @apply text-text-secondary; }
 }
 
 /* Dark mode adjustments */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --color-bg-main: #0F172A;
     --color-bg-surface: #111827;
     --color-bg-surface-subtle: #1E293B;
@@ -73,5 +287,28 @@
     --color-primary: #818CF8;
     --color-primary-hover: #6366F1;
     --color-primary-subtle: rgba(99, 102, 241, 0.1);
+    --color-json-key: #C084FC;
+    --color-json-string: #4ADE80;
+    --color-json-number: #38BDF8;
+    --color-json-boolean: #FB923C;
+    --color-json-null: #FB7185;
   }
+}
+
+:root[data-theme="dark"] {
+  --color-bg-main: #0F172A;
+  --color-bg-surface: #111827;
+  --color-bg-surface-subtle: #1E293B;
+  --color-border: #334155;
+  --color-text-main: #F8FAFC;
+  --color-text-secondary: #CBD5E1;
+  --color-text-muted: #64748B;
+  --color-primary: #818CF8;
+  --color-primary-hover: #6366F1;
+  --color-primary-subtle: rgba(99, 102, 241, 0.1);
+  --color-json-key: #C084FC;
+  --color-json-string: #4ADE80;
+  --color-json-number: #38BDF8;
+  --color-json-boolean: #FB923C;
+  --color-json-null: #FB7185;
 }

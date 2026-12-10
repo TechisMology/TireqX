@@ -14,6 +14,8 @@
     'chevron-down': `<path d="m6 9 6 6 6-6"/>`,
     'chevron-right': `<path d="m9 18 6-6-6-6"/>`,
     'chevron-left': `<path d="m15 18-6-6 6-6"/>`,
+    'chevrons-up-down': `<path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/>`,
+    'chevrons-down-up': `<path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/>`,
     'sidebar-collapse': `<rect x="2" y="2" width="20" height="20" rx="3" ry="3"/><line x1="9" y1="2" x2="9" y2="22"/><polyline points="7 9 4 12 7 15"/>`,
     'sidebar-expand': `<rect x="2" y="2" width="20" height="20" rx="3" ry="3"/><line x1="9" y1="2" x2="9" y2="22"/><polyline points="5 9 8 12 5 15"/>`,
     plus: `<path d="M5 12h14"/><path d="M12 5v14"/>`,
@@ -25,10 +27,16 @@
     save: `<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>`,
     dino: `<path d="M21 4c0-1.1-.9-2-2-2h-5c-1.1 0-2 .9-2 2v2H8c-1.1 0-2 .9-2 2v3H4c-1.1 0-2 .9-2 2v2c0 1.1.9 2 2 2h2v3c0 1.1.9 2 2 2h2c1.1 0 2-.9 2-2v-1h2v1c0 1.1.9 2 2 2h2c1.1 0 2-.9 2-2v-3h2c1.1 0 2-.9 2-2V4zM16 6h2v2h-2V6z" fill="currentColor"/>`,
     import: `<path d="M12 3v12"/><path d="m8 11 4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>`,
+    upload: `<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>`,
+    file: `<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>`,
+    code: `<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>`,
     'folder-plus': `<path d="M12 10v6"/><path d="M9 13h6"/><path d="M20 20H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2z"/>`,
     copy: `<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>`,
     wrap: `<path d="M3 6h18"/><path d="M3 12h15a3 3 0 0 1 0 6h-4"/><path d="m11 15-3 3 3 3"/><path d="M3 18h4"/>`,
-    check: `<polyline points="20 6 9 17 4 12"/>`
+    check: `<polyline points="20 6 9 17 4 12"/>`,
+    lock: `<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>`,
+    eye: `<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>`,
+    'eye-off': `<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/>`
   };
 </script>
 
