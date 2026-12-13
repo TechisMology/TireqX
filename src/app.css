@@ -137,6 +137,39 @@
     @apply bg-primary-subtle text-text-main font-semibold;
   }
 
+  .context-menu {
+    @apply fixed z-[75] min-w-[168px] bg-bg-surface border border-border rounded-lg shadow-xl p-1 flex flex-col gap-0.5;
+  }
+
+  .context-menu-danger {
+    @apply text-red-500 hover:bg-red-500/10 hover:text-red-500;
+  }
+
+  /* ── Variable Autocomplete Suggestions ── */
+  .var-suggest-menu {
+    @apply fixed z-[70] min-w-[240px] max-w-[360px] max-h-[220px] overflow-y-auto bg-bg-surface border border-border rounded-lg shadow-xl p-1 flex flex-col gap-0.5;
+  }
+
+  .var-suggest-header {
+    @apply flex items-center justify-between gap-2 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-text-muted border-b border-border/60 mb-0.5;
+  }
+
+  .var-suggest-item {
+    @apply w-full flex items-center justify-between gap-3 px-2.5 py-1.5 rounded-md text-[12px] text-left cursor-pointer transition-colors text-text-secondary hover:bg-bg-surface-subtle hover:text-text-main;
+  }
+
+  .var-suggest-item-active {
+    @apply bg-primary-subtle text-text-main;
+  }
+
+  .var-suggest-token {
+    @apply font-mono font-semibold text-primary shrink-0;
+  }
+
+  .var-suggest-val {
+    @apply font-mono text-[11px] text-text-muted truncate;
+  }
+
   /* ── Navigation Rail & Drawer ── */
   .nav-rail {
     @apply w-[52px] min-w-[52px] px-2 bg-bg-surface-subtle border-r border-border flex flex-col justify-between py-3.5 shrink-0;
@@ -193,6 +226,56 @@
 
   .empty-state {
     @apply flex-1 flex flex-col items-center justify-center gap-2 text-text-muted p-6 text-center;
+  }
+
+  .error-state {
+    @apply flex-1 flex flex-col items-center justify-center p-6 overflow-auto bg-bg-surface;
+  }
+
+  .error-icon-wrap {
+    @apply w-10 h-10 rounded-full bg-red-500/10 border border-red-500/20 text-red-500 flex items-center justify-center shrink-0;
+  }
+
+  .error-detail-box {
+    @apply w-full rounded-lg border border-border bg-bg-main px-3 py-2 font-mono text-[12px] text-text-secondary text-left break-words select-text leading-relaxed;
+  }
+
+  /* ── Modals ── */
+  .modal-backdrop {
+    @apply fixed inset-0 z-50 flex items-center justify-center p-4;
+  }
+
+  .modal-card {
+    @apply w-full rounded-xl border border-border bg-bg-surface shadow-xl overflow-hidden flex flex-col;
+  }
+
+  .modal-header {
+    @apply flex items-center justify-between px-4 py-3 border-b border-border;
+  }
+
+  .modal-footer {
+    @apply flex items-center justify-end gap-2 px-4 py-3 border-t border-border bg-bg-surface-subtle/40;
+  }
+
+  /* ── Toasts ── */
+  .toast-stack {
+    @apply fixed bottom-4 right-4 z-[80] flex flex-col gap-2 w-full max-w-[340px] pointer-events-none;
+  }
+
+  .toast-card {
+    @apply pointer-events-auto flex items-start gap-2.5 rounded-xl border border-border bg-bg-surface px-3.5 py-2.5 shadow-lg;
+  }
+
+  .toast-icon-success {
+    @apply w-6 h-6 rounded-full bg-emerald-500/15 text-emerald-600 flex items-center justify-center shrink-0 mt-0.5;
+  }
+
+  .toast-icon-error {
+    @apply w-6 h-6 rounded-full bg-red-500/15 text-red-500 flex items-center justify-center shrink-0 mt-0.5;
+  }
+
+  .toast-icon-info {
+    @apply w-6 h-6 rounded-full bg-primary-subtle text-primary flex items-center justify-center shrink-0 mt-0.5;
   }
 
   /* ── Tabs ── */

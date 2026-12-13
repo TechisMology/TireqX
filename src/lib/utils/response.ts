@@ -17,6 +17,60 @@ export interface ResponseSizeSummary {
   totalBytes: number;
 }
 
+export interface RequestErrorInfo {
+  title: string;
+  hint: string;
+  detail: string;
+}
+
+/**
+ * Classifies a raw request error string into a human-friendly title, hint, and technical detail.
+ * @param {string} rawError - Raw error message returned by the HTTP runner.
+ * @returns {RequestErrorInfo} Structured error metadata for display in the response panel.
+ */
+export function parseRequestError(rawError: string): RequestErrorInfo {
+  const detail = rawError.trim() || 'Unknown error';
+  const lower = detail.toLowerCase();
+
+  if (lower.includes('invalid url') || lower.includes('unsupported url scheme') || lower.includes('cannot be empty')) {
+    return {
+      title: 'Invalid Request URL',
+      hint: 'Check the URL format, scheme (http:// or https://), and hostname.',
+      detail
+    };
+  }
+
+  if (lower.includes('timed out') || lower.includes('timeout')) {
+    return {
+      title: 'Request Timed Out',
+      hint: 'The server did not respond within the configured timeout window.',
+      detail
+    };
+  }
+
+  if (lower.includes('lookup address') || lower.includes('dns') || lower.includes('name or service not known')) {
+    return {
+      title: 'Could Not Resolve Host',
+      hint: 'Check that the hostname is spelled correctly and your network is reachable.',
+      detail
+    };
+  }
+
+  if (lower.includes('connection refused')) {
+    return {
+      title: 'Connection Refused',
+      hint: 'Ensure the target server is running and accepting connections on that port.',
+      detail
+    };
+  }
+
+  return {
+    title: 'Could Not Send Request',
+    hint: 'An error occurred while trying to complete the HTTP request.',
+    detail
+  };
+}
+
 /**
  * Formats a byte count into a human-readable unit string (`B`, `KB`, `MB`).
  * @param {number} bytes - Payload size in bytes.

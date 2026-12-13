@@ -43,6 +43,76 @@ fn calculate_header_bytes(headers: &HeaderMap) -> usize {
         .sum()
 }
 
+/// Validates and normalizes the target request URL, defaulting missing schemes to `http://`.
+fn parse_and_validate_url(raw_url: &str) -> Result<reqwest::Url, String> {
+    let candidate = if raw_url.contains("://") {
+        raw_url.to_string()
+    } else {
+        format!("http://{raw_url}")
+    };
+
+    let parsed = reqwest::Url::parse(&candidate)
+        .map_err(|e| format!("Invalid URL '{raw_url}': {e}"))?;
+
+    let scheme = parsed.scheme();
+    if scheme != "http" && scheme != "https" {
+        return Err(format!(
+            "Unsupported URL scheme '{scheme}': only http and https are supported"
+        ));
+    }
+
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| format!("Invalid URL '{raw_url}': missing hostname"))?;
+
+    let is_ipv6 = host.starts_with('[') && host.ends_with(']');
+    if !is_ipv6 {
+        let valid_chars = host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_');
+        let valid_labels = !host.is_empty() && host.split('.').all(|label| !label.is_empty());
+        if !valid_chars || !valid_labels {
+            return Err(format!("Invalid URL '{raw_url}': invalid hostname '{host}'"));
+        }
+    }
+
+    Ok(parsed)
+}
+
+/// Formats a `reqwest::Error` with its root-cause source chain for clearer error reporting.
+fn format_reqwest_error(err: &reqwest::Error) -> String {
+    use std::error::Error;
+
+    let mut causes: Vec<String> = Vec::new();
+    let mut current: Option<&(dyn Error + 'static)> = err.source();
+    while let Some(src) = current {
+        let msg = src.to_string();
+        if !msg.is_empty() && causes.last() != Some(&msg) {
+            causes.push(msg);
+        }
+        current = src.source();
+    }
+
+    if err.is_timeout() {
+        return match causes.last() {
+            Some(root) => format!("Request timed out: {root}"),
+            None => "Request timed out".to_string(),
+        };
+    }
+
+    match causes.as_slice() {
+        [] => format!("Request failed: {err}"),
+        [single] => format!("Request failed: {single}"),
+        [first, .., last] => {
+            if first.contains(last.as_str()) {
+                format!("Request failed: {first}")
+            } else {
+                format!("Request failed: {last} ({first})")
+            }
+        }
+    }
+}
+
 /// Executes an HTTP request using reqwest, applies auth/body/headers, and logs history in SQLite.
 #[tauri::command]
 pub async fn send_http_request(
@@ -64,21 +134,24 @@ pub async fn send_http_request(
         .build()
         .map_err(|e| format!("Failed to initialize HTTP client: {e}"))?;
 
-    let mut parsed_url = reqwest::Url::parse(raw_url)
-        .or_else(|_| reqwest::Url::parse(&format!("https://{raw_url}")))
-        .map_err(|e| format!("Invalid URL '{raw_url}': {e}"))?;
+    let mut parsed_url = parse_and_validate_url(raw_url)?;
 
-    {
+    let has_active_params = payload
+        .params
+        .iter()
+        .any(|p| p.enabled && !p.key.trim().is_empty());
+    let has_api_key_query = payload.auth.auth_type == "api-key"
+        && payload.auth.api_key_in == "query"
+        && !payload.auth.api_key_name.trim().is_empty();
+
+    if has_active_params || has_api_key_query {
         let mut pairs = parsed_url.query_pairs_mut();
         for p in &payload.params {
             if p.enabled && !p.key.trim().is_empty() {
                 pairs.append_pair(p.key.trim(), &p.value);
             }
         }
-        if payload.auth.auth_type == "api-key"
-            && payload.auth.api_key_in == "query"
-            && !payload.auth.api_key_name.trim().is_empty()
-        {
+        if has_api_key_query {
             pairs.append_pair(
                 payload.auth.api_key_name.trim(),
                 &payload.auth.api_key_value,
@@ -303,6 +376,7 @@ pub async fn send_http_request(
             Ok(response_payload)
         }
         Err(err) => {
+            let error_message = format_reqwest_error(&err);
             if let Ok(conn) = state.0.lock() {
                 let req_json =
                     serde_json::to_string(&history_payload).unwrap_or_else(|_| "{}".into());
@@ -313,14 +387,14 @@ pub async fn send_http_request(
                         next_id("hist"),
                         method_str,
                         parsed_url.to_string(),
-                        err.to_string(),
+                        &error_message,
                         ttfb_ms as i64,
                         req_json,
                         now_ms(),
                     ],
                 );
             }
-            Err(format!("Request failed: {err}"))
+            Err(error_message)
         }
     }
 }

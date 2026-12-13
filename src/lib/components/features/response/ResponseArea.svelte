@@ -95,7 +95,9 @@
 <div class="h-[42%] min-h-[220px] bg-bg-surface border-t border-border flex flex-col select-none">
   <TabBar {tabs} bind:activeTab={activeSection}>
     <svelte:fragment slot="actions">
-      {#if res && sizeSummary}
+      {#if reqError && !isSending}
+        <span class="text-[12px] font-semibold text-red-500">Request Failed</span>
+      {:else if res && sizeSummary && !isSending}
         <div class="flex items-center gap-2.5 text-[12px] overflow-hidden">
           <span class="font-bold {statusColor}">{res.status} {res.statusText}</span>
           <span class="w-[1px] h-3 bg-border"></span>
@@ -131,10 +133,10 @@
       <span>Sending request...</span>
     </div>
   {:else if reqError}
-    <div class="flex-1 p-4 overflow-auto">
-      <div class="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-[13px] text-red-500 font-mono">
+    <div class="flex-1 p-4 overflow-auto select-text">
+      <p class="font-mono text-[13px] leading-relaxed text-red-500 whitespace-pre-wrap break-words">
         {reqError}
-      </div>
+      </p>
     </div>
   {:else if !res}
     <EmptyState icon="send" message="Click Send to execute the request and inspect the response." />

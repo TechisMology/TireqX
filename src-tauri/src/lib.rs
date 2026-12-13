@@ -24,8 +24,10 @@ pub fn run() {
             commands::http::send_http_request,
             commands::storage::get_collections,
             commands::storage::create_collection,
+            commands::storage::rename_collection,
             commands::storage::delete_collection,
             commands::storage::save_request,
+            commands::storage::rename_request,
             commands::storage::delete_request,
             commands::storage::get_environments,
             commands::storage::save_environment,
@@ -33,6 +35,7 @@ pub fn run() {
             commands::storage::delete_environment,
             commands::storage::get_history,
             commands::storage::clear_history,
+            commands::storage::save_export_file,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from '$lib/components/ui/Icon.svelte';
+  import VariableInput from '$lib/components/ui/VariableInput.svelte';
   import { AUTH_TYPES, activeTab, updateActiveAuth } from '$lib/stores/requests';
   import type { AuthType } from '$lib/services/tauri';
 
@@ -55,13 +56,13 @@
       </label>
       <div class="input-box">
         <Icon name="lock" size={14} className="shrink-0 text-text-muted" />
-        <input
+        <VariableInput
           id="auth-bearer-token"
           type={showPassword ? 'text' : 'password'}
           value={auth?.token ?? ''}
-          on:input={(e) => updateActiveAuth({ token: e.currentTarget.value })}
+          onInput={(val) => updateActiveAuth({ token: val })}
           placeholder="Enter Bearer token or {'{{token}}'}"
-          class="input-base w-full font-mono text-[13px]"
+          className="input-base w-full font-mono text-[13px]"
         />
         <button
           type="button"
@@ -87,13 +88,12 @@
           Username
         </label>
         <div class="input-box">
-          <input
+          <VariableInput
             id="auth-basic-user"
-            type="text"
             value={auth?.username ?? ''}
-            on:input={(e) => updateActiveAuth({ username: e.currentTarget.value })}
+            onInput={(val) => updateActiveAuth({ username: val })}
             placeholder="Username or {'{{username}}'}"
-            class="input-base w-full font-mono text-[13px]"
+            className="input-base w-full font-mono text-[13px]"
           />
         </div>
       </div>
@@ -103,13 +103,13 @@
           Password
         </label>
         <div class="input-box">
-          <input
+          <VariableInput
             id="auth-basic-pass"
             type={showPassword ? 'text' : 'password'}
             value={auth?.password ?? ''}
-            on:input={(e) => updateActiveAuth({ password: e.currentTarget.value })}
+            onInput={(val) => updateActiveAuth({ password: val })}
             placeholder="Password or {'{{password}}'}"
-            class="input-base w-full font-mono text-[13px]"
+            className="input-base w-full font-mono text-[13px]"
           />
           <button
             type="button"
@@ -136,13 +136,12 @@
           Key
         </label>
         <div class="input-box">
-          <input
+          <VariableInput
             id="auth-apikey-name"
-            type="text"
             value={auth?.apiKeyName ?? ''}
-            on:input={(e) => updateActiveAuth({ apiKeyName: e.currentTarget.value })}
+            onInput={(val) => updateActiveAuth({ apiKeyName: val })}
             placeholder="e.g. X-API-Key or api_key"
-            class="input-base w-full font-mono text-[13px]"
+            className="input-base w-full font-mono text-[13px]"
           />
         </div>
       </div>
@@ -152,13 +151,13 @@
           Value
         </label>
         <div class="input-box">
-          <input
+          <VariableInput
             id="auth-apikey-value"
             type={showPassword ? 'text' : 'password'}
             value={auth?.apiKeyValue ?? ''}
-            on:input={(e) => updateActiveAuth({ apiKeyValue: e.currentTarget.value })}
+            onInput={(val) => updateActiveAuth({ apiKeyValue: val })}
             placeholder="API key value or {'{{apiKey}}'}"
-            class="input-base w-full font-mono text-[13px]"
+            className="input-base w-full font-mono text-[13px]"
           />
           <button
             type="button"

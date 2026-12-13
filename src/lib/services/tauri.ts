@@ -168,6 +168,16 @@ export async function createCollection(name: string): Promise<CollectionWithRequ
 }
 
 /**
+ * Renames a saved collection in SQLite.
+ * @param {string} id - Collection ID to rename.
+ * @param {string} name - New display name for the collection.
+ * @returns {Promise<void>}
+ */
+export async function renameCollection(id: string, name: string): Promise<void> {
+  return invoke('rename_collection', { id, name });
+}
+
+/**
  * Deletes a collection and its associated requests by ID.
  * @param {string} id - Collection ID to remove.
  * @returns {Promise<void>}
@@ -183,6 +193,16 @@ export async function deleteCollection(id: string): Promise<void> {
  */
 export async function saveRequest(request: RequestItem): Promise<RequestItem> {
   return invoke<RequestItem>('save_request', { request });
+}
+
+/**
+ * Renames a saved request in SQLite.
+ * @param {string} id - Request ID to rename.
+ * @param {string} name - New display name for the request.
+ * @returns {Promise<void>}
+ */
+export async function renameRequest(id: string, name: string): Promise<void> {
+  return invoke('rename_request', { id, name });
 }
 
 /**
@@ -248,6 +268,16 @@ export async function getHistory(limit = 50): Promise<HistoryItem[]> {
 export async function clearHistory(): Promise<void> {
   if (!isTauri()) return;
   return invoke('clear_history');
+}
+
+/**
+ * Writes an exported text file into the user's Downloads directory via Tauri.
+ * @param {string} fileName - Target file name (e.g. `collection.postman_collection.json`).
+ * @param {string} content - Serialized file contents to write.
+ * @returns {Promise<string>} Absolute filesystem path of the written file.
+ */
+export async function saveExportFile(fileName: string, content: string): Promise<string> {
+  return invoke<string>('save_export_file', { fileName, content });
 }
 
 /**

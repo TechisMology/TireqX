@@ -1,6 +1,7 @@
 <script lang="ts">
   import Icon from '$lib/components/ui/Icon.svelte';
   import IconButton from '$lib/components/ui/IconButton.svelte';
+  import VariableInput from '$lib/components/ui/VariableInput.svelte';
   import { emptyFormDataRow } from '$lib/stores/requests';
   import type { FormDataRow } from '$lib/services/tauri';
   import { formatFileSize, readFileAsBase64 } from '$lib/utils/file';
@@ -125,12 +126,11 @@
           </td>
 
           <td class="py-1 px-3">
-            <input
-              type="text"
+            <VariableInput
               value={row.key}
-              on:input={(e) => updateField(row.id, 'key', e.currentTarget.value)}
+              onInput={(val) => updateField(row.id, 'key', val)}
               placeholder="Field name"
-              class="kv-input font-medium font-mono"
+              className="kv-input font-medium font-mono"
             />
           </td>
 
@@ -175,12 +175,11 @@
                 {/if}
               </div>
             {:else}
-              <input
-                type="text"
+              <VariableInput
                 value={row.value}
-                on:input={(e) => updateField(row.id, 'value', e.currentTarget.value)}
+                onInput={(val) => updateField(row.id, 'value', val)}
                 placeholder="Value"
-                class="kv-input font-mono"
+                className="kv-input font-mono"
               />
             {/if}
           </td>

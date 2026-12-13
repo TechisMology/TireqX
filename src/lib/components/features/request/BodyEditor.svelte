@@ -1,6 +1,7 @@
 <script lang="ts">
   import Icon from '$lib/components/ui/Icon.svelte';
   import IconButton from '$lib/components/ui/IconButton.svelte';
+  import VariableInput from '$lib/components/ui/VariableInput.svelte';
   import KeyValueTable, { type KeyValueRow } from './KeyValueTable.svelte';
   import FormDataTable from './FormDataTable.svelte';
   import {
@@ -168,12 +169,13 @@
     This request does not have a body. Select JSON, form-data, x-www-form-urlencoded, raw, or binary above.
   </div>
 {:else if bodyType === 'json' || bodyType === 'raw'}
-  <textarea
+  <VariableInput
+    multiline
     value={$activeTab?.bodyContent ?? ''}
-    on:input={(e) => updateActiveTab({ bodyContent: e.currentTarget.value })}
+    onInput={(val) => updateActiveTab({ bodyContent: val })}
     placeholder={bodyType === 'json' ? '{\n  "key": "value"\n}' : 'Enter raw request body...'}
-    class="w-full h-44 p-3 rounded-lg border border-border bg-bg-surface font-mono text-[13px] text-text-main outline-none focus:border-primary resize-y"
-  ></textarea>
+    className="w-full h-44 p-3 rounded-lg border border-border bg-bg-surface font-mono text-[13px] text-text-main outline-none focus:border-primary resize-y"
+  />
 {:else if bodyType === 'form-data'}
   <FormDataTable
     rows={$activeTab?.formData ?? []}

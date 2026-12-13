@@ -8,16 +8,17 @@
   import HistoryPanel from '$lib/components/features/history/HistoryPanel.svelte';
   import EnvironmentsPanel from '$lib/components/features/environments/EnvironmentsPanel.svelte';
   import SettingsPanel from '$lib/components/features/settings/SettingsPanel.svelte';
-  import { addRequestTab } from '$lib/stores/requests';
-
-  type TabId = 'collections' | 'history' | 'environments' | 'settings';
+  import {
+    addRequestTab,
+    sidebarDrawerOpen,
+    sidebarTab,
+    type SidebarTabId
+  } from '$lib/stores/requests';
 
   const DEFAULT_DRAWER_WIDTH = 260;
   const MIN_DRAWER_WIDTH = 200;
   const MAX_DRAWER_WIDTH = 480;
 
-  let activeTab: TabId = 'collections';
-  let drawerOpen = true;
   let isDark = false;
   let drawerWidth = DEFAULT_DRAWER_WIDTH;
   let startWidth = DEFAULT_DRAWER_WIDTH;
@@ -49,12 +50,17 @@
     localStorage.setItem('theme', theme);
   }
 
-  function selectTab(tab: TabId) {
-    if (activeTab === tab) {
-      drawerOpen = !drawerOpen;
+  /**
+   * Switches the active sidebar tab or toggles the drawer if the active tab is clicked again.
+   * @param {SidebarTabId} tab - Target sidebar section identifier.
+   * @returns {void}
+   */
+  function selectTab(tab: SidebarTabId) {
+    if ($sidebarTab === tab) {
+      sidebarDrawerOpen.update((open) => !open);
     } else {
-      activeTab = tab;
-      drawerOpen = true;
+      sidebarTab.set(tab);
+      sidebarDrawerOpen.set(true);
     }
   }
 
@@ -79,7 +85,7 @@
     localStorage.setItem('drawerWidth', String(drawerWidth));
   }
 
-  const navItems: ReadonlyArray<{ id: TabId; icon: string; label: string }> = [
+  const navItems: ReadonlyArray<{ id: SidebarTabId; icon: string; label: string }> = [
     { id: 'collections',  icon: 'folder',   label: 'Collections'  },
     { id: 'history',      icon: 'history',  label: 'History'      },
     { id: 'environments', icon: 'box',      label: 'Environments' },
@@ -107,7 +113,7 @@
 
       <nav class="flex flex-col gap-1">
         {#each navItems as item}
-          {@const isOpenActive = activeTab === item.id && drawerOpen}
+          {@const isOpenActive = $sidebarTab === item.id && $sidebarDrawerOpen}
           <button
             type="button"
             on:click={() => selectTab(item.id)}
@@ -132,18 +138,18 @@
   </div>
 
   <!-- Secondary Context Drawer (Resizable) -->
-  {#if drawerOpen}
+  {#if $sidebarDrawerOpen}
     <div
       class="drawer-panel {isResizing ? 'transition-none' : 'transition-[width] duration-150'}"
       style="width: {drawerWidth}px;"
     >
-      {#if activeTab === 'collections'}
+      {#if $sidebarTab === 'collections'}
         <CollectionsPanel />
-      {:else if activeTab === 'history'}
+      {:else if $sidebarTab === 'history'}
         <HistoryPanel />
-      {:else if activeTab === 'environments'}
+      {:else if $sidebarTab === 'environments'}
         <EnvironmentsPanel />
-      {:else if activeTab === 'settings'}
+      {:else if $sidebarTab === 'settings'}
         <SettingsPanel />
       {/if}
 

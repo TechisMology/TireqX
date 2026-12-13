@@ -2,11 +2,15 @@ import { writable, derived, get } from 'svelte/store';
 import {
   clearHistory as tauriClearHistory,
   createCollection as tauriCreateCollection,
+  deleteCollection as tauriDeleteCollection,
   deleteEnvironment as tauriDeleteEnvironment,
+  deleteRequest as tauriDeleteRequest,
   getCollections,
   getEnvironments,
   getHistory,
   isTauri,
+  renameCollection as tauriRenameCollection,
+  renameRequest as tauriRenameRequest,
   saveEnvironment as tauriSaveEnvironment,
   saveRequest as tauriSaveRequest,
   sendHttpRequest,
@@ -17,6 +21,7 @@ import {
   type BodyType,
   type CollectionWithRequests,
   type EnvironmentItem,
+  type EnvironmentVar,
   type FormDataRow,
   type HistoryItem,
   type HttpResponsePayload,
@@ -28,8 +33,10 @@ import {
   stripQueryFromUrl,
   syncParamsFromUrl
 } from '$lib/utils/url';
+import type { ImportedCollectionData } from '$lib/utils/collectionImport';
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';
+export type SidebarTabId = 'collections' | 'history' | 'environments' | 'settings';
 
 export const HTTP_METHODS: HttpMethod[] = [
   'GET',
@@ -226,6 +233,12 @@ export const historyItems = writable<HistoryItem[]>([]);
 export const requestTabs = writable<WorkspaceTab[]>([defaultTab]);
 export const activeTabId = writable<string>('1');
 export const activeEnvironmentId = writable<string | null>(null);
+export const saveModalOpen = writable<boolean>(false);
+export const isSavingTab = writable<boolean>(false);
+export const lastSavedTabId = writable<string | null>(null);
+export const sidebarTab = writable<SidebarTabId>('collections');
+export const sidebarDrawerOpen = writable<boolean>(true);
+export const collectionSearchFocusPending = writable<boolean>(false);
 
 export const activeTab = derived(
   [requestTabs, activeTabId],
@@ -310,12 +323,13 @@ export async function initWorkspace() {
 }
 
 /**
- * Opens a new untitled GET request tab and makes it active.
+ * Opens a new untitled GET request tab in the specified collection (or first collection) and makes it active.
+ * @param {string | null} [collectionId] - Optional collection ID to associate with the new request tab.
  * @returns {void}
  */
-export function addRequestTab() {
+export function openNewRequestTab(collectionId?: string | null): void {
   const nextId = `tab-${Date.now()}`;
-  const defaultCollectionId = get(collections)[0]?.id ?? null;
+  const defaultCollectionId = collectionId ?? get(collections)[0]?.id ?? null;
   const newTab: WorkspaceTab = {
     id: nextId,
     collectionId: defaultCollectionId,
@@ -339,6 +353,14 @@ export function addRequestTab() {
   };
   requestTabs.update((tabs) => [...tabs, newTab]);
   activeTabId.set(nextId);
+}
+
+/**
+ * Opens a new untitled GET request tab and makes it active.
+ * @returns {void}
+ */
+export function addRequestTab() {
+  openNewRequestTab(null);
 }
 
 /**
@@ -527,12 +549,24 @@ function resolveVariables(text: string, vars: Record<string, string>): string {
 }
 
 /**
+ * Extracts any unresolved `{{variable}}` placeholders from a string.
+ * @param {string} text - Resolved string to inspect for remaining placeholders.
+ * @returns {string[]} Distinct unresolved placeholder tokens (e.g. `['{{base_url}}']`).
+ */
+function findUnresolvedVariables(text: string): string[] {
+  const matches = text.match(/\{\{\s*[\w.-]+\s*\}\}/g);
+  return matches ? [...new Set(matches)] : [];
+}
+
+/**
  * Executes the active request tab with resolved environment variables and updates response state.
  * @returns {Promise<void>}
  */
 export async function sendActiveRequest() {
   const tab = get(activeTab);
   if (!tab || tab.isSending) return;
+
+  await flushPendingEnvironmentSaves();
 
   const env = get(activeEnvironment);
   const vars: Record<string, string> = {};
@@ -542,6 +576,20 @@ export async function sendActiveRequest() {
         vars[v.key.trim()] = v.value;
       }
     }
+  }
+
+  const baseUrl = stripQueryFromUrl(tab.url);
+  const resolvedUrl = resolveVariables(baseUrl, vars);
+  const unresolvedInUrl = findUnresolvedVariables(resolvedUrl);
+  if (unresolvedInUrl.length > 0) {
+    const missingList = unresolvedInUrl.join(', ');
+    const message = env
+      ? `Unresolved variable(s) in URL: ${missingList}. Define or enable it in the active environment "${env.name}".`
+      : `Unresolved variable(s) in URL: ${missingList}. Select an active environment or define the variable first.`;
+    requestTabs.update((tabs) =>
+      tabs.map((t) => (t.id === tab.id ? { ...t, error: message } : t))
+    );
+    return;
   }
 
   const tabId = tab.id;
@@ -592,11 +640,9 @@ export async function sendActiveRequest() {
       apiKeyIn: tab.auth.apiKeyIn
     };
 
-    const baseUrl = stripQueryFromUrl(tab.url);
-
     const response = await sendHttpRequest({
       method: tab.method,
-      url: resolveVariables(baseUrl, vars),
+      url: resolvedUrl,
       params: resolvedParams,
       headers: resolvedHeaders,
       bodyType: tab.bodyType,
@@ -631,70 +677,342 @@ export async function sendActiveRequest() {
 /**
  * Persists the currently active request tab to SQLite and refreshes the collections tree.
  * @param {string} [customName] - Optional override for the saved request name.
+ * @param {string} [customCollectionId] - Optional override for the target collection ID.
  * @returns {Promise<void>}
  */
-export async function saveActiveTab(customName?: string) {
+export async function saveActiveTab(customName?: string, customCollectionId?: string) {
   const tab = get(activeTab);
-  if (!tab || !isTauri()) return;
+  if (!tab || get(isSavingTab)) return;
 
-  let targetCollectionId = tab.collectionId;
-  if (!targetCollectionId) {
-    const cols = get(collections);
-    if (cols.length > 0) {
-      targetCollectionId = cols[0].id;
-    } else {
-      const created = await tauriCreateCollection('My Collection');
-      targetCollectionId = created.id;
+  const resolvedName = (customName ?? tab.name).trim() || 'Untitled Request';
+  isSavingTab.set(true);
+
+  try {
+    if (!isTauri()) {
+      requestTabs.update((tabs) =>
+        tabs.map((t) =>
+          t.id === tab.id
+            ? {
+                ...t,
+                collectionId: customCollectionId ?? t.collectionId,
+                savedRequestId: t.savedRequestId ?? `local-${Date.now()}`,
+                name: resolvedName,
+                isDirty: false
+              }
+            : t
+        )
+      );
+      lastSavedTabId.set(tab.id);
+      setTimeout(() => {
+        if (get(lastSavedTabId) === tab.id) lastSavedTabId.set(null);
+      }, 1500);
+      return;
     }
+
+    let targetCollectionId = customCollectionId ?? tab.collectionId;
+    if (!targetCollectionId) {
+      const cols = get(collections);
+      if (cols.length > 0) {
+        targetCollectionId = cols[0].id;
+      } else {
+        const created = await tauriCreateCollection('My Collection');
+        targetCollectionId = created.id;
+      }
+    }
+
+    const saved = await tauriSaveRequest({
+      id: tab.savedRequestId ?? '',
+      collectionId: targetCollectionId,
+      name: resolvedName,
+      method: tab.method,
+      url: tab.url,
+      params: tab.params.filter((r) => r.key.trim() || r.value.trim() || r.description.trim()),
+      headers: tab.headers.filter((r) => r.key.trim() || r.value.trim() || r.description.trim()),
+      bodyType: tab.bodyType,
+      bodyContent: tab.bodyContent,
+      rawContentType: tab.rawContentType,
+      formData: tab.formData.filter(
+        (r) => r.key.trim() || r.value.trim() || r.fileName.trim() || r.description.trim()
+      ),
+      urlEncoded: tab.urlEncoded.filter((r) => r.key.trim() || r.value.trim() || r.description.trim()),
+      binaryFile: tab.binaryFile,
+      auth: tab.auth,
+      sortOrder: 0,
+      updatedAt: Date.now()
+    });
+
+    requestTabs.update((tabs) =>
+      tabs.map((t) =>
+        t.id === tab.id
+          ? {
+              ...t,
+              collectionId: saved.collectionId,
+              savedRequestId: saved.id,
+              name: saved.name,
+              isDirty: false
+            }
+          : t
+      )
+    );
+
+    collections.set(await getCollections());
+    lastSavedTabId.set(tab.id);
+    setTimeout(() => {
+      if (get(lastSavedTabId) === tab.id) lastSavedTabId.set(null);
+    }, 1500);
+  } finally {
+    isSavingTab.set(false);
+  }
+}
+
+/**
+ * Opens the Collections sidebar drawer and marks the collection search input to receive focus.
+ * @returns {void}
+ */
+export function focusCollectionsSearch(): void {
+  sidebarTab.set('collections');
+  sidebarDrawerOpen.set(true);
+  collectionSearchFocusPending.set(true);
+}
+
+/**
+ * Initiates saving the active request tab, opening the Save Request dialog for new unsaved tabs.
+ * @returns {Promise<void>}
+ */
+export async function requestSaveActiveTab(): Promise<void> {
+  const tab = get(activeTab);
+  if (!tab || get(isSavingTab)) return;
+
+  if (!tab.savedRequestId) {
+    saveModalOpen.set(true);
+    return;
   }
 
-  const saved = await tauriSaveRequest({
-    id: tab.savedRequestId ?? '',
-    collectionId: targetCollectionId,
-    name: (customName ?? tab.name).trim() || 'Untitled Request',
-    method: tab.method,
-    url: tab.url,
-    params: tab.params.filter((r) => r.key.trim() || r.value.trim() || r.description.trim()),
-    headers: tab.headers.filter((r) => r.key.trim() || r.value.trim() || r.description.trim()),
-    bodyType: tab.bodyType,
-    bodyContent: tab.bodyContent,
-    rawContentType: tab.rawContentType,
-    formData: tab.formData.filter(
-      (r) => r.key.trim() || r.value.trim() || r.fileName.trim() || r.description.trim()
-    ),
-    urlEncoded: tab.urlEncoded.filter((r) => r.key.trim() || r.value.trim() || r.description.trim()),
-    binaryFile: tab.binaryFile,
-    auth: tab.auth,
-    sortOrder: 0,
-    updatedAt: Date.now()
-  });
-
-  requestTabs.update((tabs) =>
-    tabs.map((t) =>
-      t.id === tab.id
-        ? {
-            ...t,
-            collectionId: saved.collectionId,
-            savedRequestId: saved.id,
-            name: saved.name,
-            isDirty: false
-          }
-        : t
-    )
-  );
-
-  collections.set(await getCollections());
+  await saveActiveTab();
 }
 
 /**
  * Creates a new collection in SQLite and reloads the collections store.
  * @param {string} name - Display name for the new collection.
+ * @returns {Promise<CollectionWithRequests | null>} Created collection record, or `null` if empty.
+ */
+export async function createNewCollection(name: string): Promise<CollectionWithRequests | null> {
+  const trimmed = name.trim();
+  if (!trimmed) return null;
+
+  if (!isTauri()) {
+    const localCol: CollectionWithRequests = {
+      id: `local-col-${Date.now()}`,
+      name: trimmed,
+      sortOrder: get(collections).length,
+      createdAt: Date.now(),
+      requests: []
+    };
+    collections.update((cols) => [...cols, localCol]);
+    return localCol;
+  }
+
+  const created = await tauriCreateCollection(trimmed);
+  collections.set(await getCollections());
+  return created;
+}
+
+/**
+ * Imports a parsed collection and all of its requests into SQLite (or local store in browser mode).
+ * @param {ImportedCollectionData} data - Normalized collection name and request drafts to import.
+ * @returns {Promise<CollectionWithRequests>} Newly created collection containing the saved requests.
+ */
+export async function importCollectionData(
+  data: ImportedCollectionData
+): Promise<CollectionWithRequests> {
+  const colName = data.name.trim() || 'Imported Collection';
+
+  if (!isTauri()) {
+    const colId = `local-col-${Date.now()}`;
+    const savedRequests: RequestItem[] = data.requests.map((req, idx) => ({
+      ...req,
+      id: `local-req-${Date.now()}-${idx}`,
+      collectionId: colId,
+      updatedAt: Date.now()
+    }));
+    const localCol: CollectionWithRequests = {
+      id: colId,
+      name: colName,
+      sortOrder: get(collections).length,
+      createdAt: Date.now(),
+      requests: savedRequests
+    };
+    collections.update((cols) => [...cols, localCol]);
+    return localCol;
+  }
+
+  const created = await tauriCreateCollection(colName);
+  const savedRequests: RequestItem[] = [];
+
+  for (let i = 0; i < data.requests.length; i++) {
+    const req = data.requests[i];
+    const saved = await tauriSaveRequest({
+      ...req,
+      id: '',
+      collectionId: created.id,
+      sortOrder: i,
+      updatedAt: Date.now()
+    });
+    savedRequests.push(saved);
+  }
+
+  const allCols = await getCollections();
+  collections.set(allCols);
+  return allCols.find((c) => c.id === created.id) ?? { ...created, requests: savedRequests };
+}
+
+/**
+ * Renames a collection in the store and SQLite.
+ * @param {string} id - Collection ID to rename.
+ * @param {string} name - New display name for the collection.
  * @returns {Promise<void>}
  */
-export async function createNewCollection(name: string) {
-  if (!isTauri() || !name.trim()) return;
-  await tauriCreateCollection(name.trim());
+export async function renameCollectionItem(id: string, name: string): Promise<void> {
+  const trimmed = name.trim();
+  if (!trimmed) return;
+
+  collections.update((cols) =>
+    cols.map((col) => (col.id === id ? { ...col, name: trimmed } : col))
+  );
+
+  if (!isTauri()) return;
+  await tauriRenameCollection(id, trimmed);
   collections.set(await getCollections());
+}
+
+/**
+ * Deletes a collection from SQLite and detaches any open tabs pointing to its saved requests.
+ * @param {string} id - Collection ID to delete.
+ * @returns {Promise<void>}
+ */
+export async function removeCollectionItem(id: string): Promise<void> {
+  collections.update((cols) => cols.filter((col) => col.id !== id));
+  requestTabs.update((tabs) =>
+    tabs.map((t) =>
+      t.collectionId === id
+        ? { ...t, collectionId: null, savedRequestId: null, isDirty: true }
+        : t
+    )
+  );
+
+  if (!isTauri()) return;
+  await tauriDeleteCollection(id);
+  collections.set(await getCollections());
+}
+
+/**
+ * Renames a saved request in SQLite, updates the collections tree, and syncs open tabs.
+ * @param {string} id - Saved request ID to rename.
+ * @param {string} name - New display name for the request.
+ * @returns {Promise<void>}
+ */
+export async function renameSavedRequest(id: string, name: string): Promise<void> {
+  const trimmed = name.trim();
+  if (!trimmed) return;
+
+  collections.update((cols) =>
+    cols.map((col) => ({
+      ...col,
+      requests: col.requests.map((r) => (r.id === id ? { ...r, name: trimmed } : r))
+    }))
+  );
+  requestTabs.update((tabs) =>
+    tabs.map((t) => (t.savedRequestId === id ? { ...t, name: trimmed } : t))
+  );
+
+  if (!isTauri()) return;
+  await tauriRenameRequest(id, trimmed);
+  collections.set(await getCollections());
+}
+
+/**
+ * Duplicates a saved request within the same collection and opens it in a new tab.
+ * @param {RequestItem} req - Source request item to duplicate.
+ * @returns {Promise<void>}
+ */
+export async function duplicateSavedRequest(req: RequestItem): Promise<void> {
+  const copyName = `${req.name} (Copy)`;
+
+  if (!isTauri()) {
+    const localCopy: RequestItem = {
+      ...req,
+      id: `local-req-${Date.now()}`,
+      name: copyName,
+      updatedAt: Date.now()
+    };
+    collections.update((cols) =>
+      cols.map((col) =>
+        col.id === req.collectionId
+          ? { ...col, requests: [...col.requests, localCopy] }
+          : col
+      )
+    );
+    openRequestInTab(localCopy);
+    return;
+  }
+
+  const saved = await tauriSaveRequest({
+    ...req,
+    id: '',
+    name: copyName,
+    updatedAt: Date.now()
+  });
+  collections.set(await getCollections());
+  openRequestInTab(saved);
+}
+
+/**
+ * Deletes a saved request from SQLite and detaches any open tab referencing it.
+ * @param {string} id - Saved request ID to delete.
+ * @returns {Promise<void>}
+ */
+export async function removeSavedRequest(id: string): Promise<void> {
+  collections.update((cols) =>
+    cols.map((col) => ({
+      ...col,
+      requests: col.requests.filter((r) => r.id !== id)
+    }))
+  );
+  requestTabs.update((tabs) =>
+    tabs.map((t) =>
+      t.savedRequestId === id ? { ...t, savedRequestId: null, isDirty: true } : t
+    )
+  );
+
+  if (!isTauri()) return;
+  await tauriDeleteRequest(id);
+  collections.set(await getCollections());
+}
+
+const envSaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+/**
+ * Flushes any debounced environment variable edits to SQLite immediately.
+ * @returns {Promise<void>}
+ */
+export async function flushPendingEnvironmentSaves(): Promise<void> {
+  if (envSaveTimers.size === 0) return;
+
+  const pendingIds = [...envSaveTimers.keys()];
+  for (const id of pendingIds) {
+    const timer = envSaveTimers.get(id);
+    if (timer) clearTimeout(timer);
+    envSaveTimers.delete(id);
+  }
+
+  if (!isTauri()) return;
+  const currentEnvs = get(environments);
+  await Promise.all(
+    pendingIds.map((id) => {
+      const env = currentEnvs.find((e) => e.id === id);
+      return env ? tauriSaveEnvironment(env) : Promise.resolve(null);
+    })
+  );
 }
 
 /**
@@ -704,6 +1022,9 @@ export async function createNewCollection(name: string) {
  */
 export async function selectEnvironment(id: string | null) {
   activeEnvironmentId.set(id);
+  environments.update((list) =>
+    list.map((e) => ({ ...e, isActive: id !== null && e.id === id }))
+  );
   if (!isTauri()) return;
   await tauriSetActiveEnvironment(id);
   environments.set(await getEnvironments());
@@ -715,11 +1036,33 @@ export async function selectEnvironment(id: string | null) {
  * @returns {Promise<void>}
  */
 export async function createNewEnvironment(name: string) {
-  if (!isTauri() || !name.trim()) return;
+  const trimmed = name.trim();
+  if (!trimmed) return;
+
+  const starterVars: EnvironmentVar[] = [
+    { id: String(Date.now()), enabled: true, key: 'baseUrl', value: 'https://api.example.com' }
+  ];
+
+  if (!isTauri()) {
+    const localEnv: EnvironmentItem = {
+      id: `local-env-${Date.now()}`,
+      name: trimmed,
+      variables: starterVars,
+      isActive: true,
+      updatedAt: Date.now()
+    };
+    environments.update((list) => [
+      ...list.map((e) => ({ ...e, isActive: false })),
+      localEnv
+    ]);
+    activeEnvironmentId.set(localEnv.id);
+    return;
+  }
+
   const saved = await tauriSaveEnvironment({
     id: '',
-    name: name.trim(),
-    variables: [{ id: String(Date.now()), enabled: true, key: 'baseUrl', value: 'https://api.example.com' }],
+    name: trimmed,
+    variables: starterVars,
     isActive: true,
     updatedAt: Date.now()
   });
@@ -728,12 +1071,60 @@ export async function createNewEnvironment(name: string) {
 }
 
 /**
- * Saves modifications to an existing environment and refreshes the environments store.
+ * Updates an environment's variables synchronously in the store and schedules SQLite persistence.
+ * @param {string} envId - Target environment ID.
+ * @param {(vars: EnvironmentVar[]) => EnvironmentVar[]} updater - Transform function for the environment's variables.
+ * @param {boolean} [immediate=false] - Whether to persist to SQLite immediately without debouncing.
+ * @returns {Promise<void>}
+ */
+export async function mutateEnvironmentVariables(
+  envId: string,
+  updater: (vars: EnvironmentVar[]) => EnvironmentVar[],
+  immediate = false
+): Promise<void> {
+  let updatedEnv: EnvironmentItem | null = null;
+  environments.update((list) =>
+    list.map((e) => {
+      if (e.id !== envId) return e;
+      updatedEnv = { ...e, variables: updater(e.variables), updatedAt: Date.now() };
+      return updatedEnv;
+    })
+  );
+
+  if (!updatedEnv || !isTauri()) return;
+
+  const existingTimer = envSaveTimers.get(envId);
+  if (existingTimer) clearTimeout(existingTimer);
+
+  if (immediate) {
+    envSaveTimers.delete(envId);
+    await tauriSaveEnvironment(updatedEnv);
+    return;
+  }
+
+  const timer = setTimeout(async () => {
+    envSaveTimers.delete(envId);
+    const latest = get(environments).find((e) => e.id === envId);
+    if (latest) {
+      await tauriSaveEnvironment(latest);
+    }
+  }, 250);
+  envSaveTimers.set(envId, timer);
+}
+
+/**
+ * Saves modifications to an existing environment immediately and refreshes the environments store.
  * @param {EnvironmentItem} env - Updated environment object.
  * @returns {Promise<void>}
  */
 export async function saveEnvironmentItem(env: EnvironmentItem) {
+  environments.update((list) => list.map((e) => (e.id === env.id ? env : e)));
   if (!isTauri()) return;
+  const existingTimer = envSaveTimers.get(env.id);
+  if (existingTimer) {
+    clearTimeout(existingTimer);
+    envSaveTimers.delete(env.id);
+  }
   await tauriSaveEnvironment(env);
   environments.set(await getEnvironments());
 }
@@ -744,11 +1135,17 @@ export async function saveEnvironmentItem(env: EnvironmentItem) {
  * @returns {Promise<void>}
  */
 export async function removeEnvironment(id: string) {
-  if (!isTauri()) return;
-  await tauriDeleteEnvironment(id);
+  const existingTimer = envSaveTimers.get(id);
+  if (existingTimer) {
+    clearTimeout(existingTimer);
+    envSaveTimers.delete(id);
+  }
+  environments.update((list) => list.filter((e) => e.id !== id));
   if (get(activeEnvironmentId) === id) {
     activeEnvironmentId.set(null);
   }
+  if (!isTauri()) return;
+  await tauriDeleteEnvironment(id);
   environments.set(await getEnvironments());
 }
 

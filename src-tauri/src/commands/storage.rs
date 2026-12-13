@@ -4,7 +4,7 @@ use crate::models::{
     EnvironmentVar, HistoryItem, HttpRequestPayload, HttpResponsePayload, KeyValueRow, RequestItem,
 };
 use rusqlite::params;
-use tauri::State;
+use tauri::{Manager, State};
 
 /// Fetches all collections along with their nested requests ordered by sort order.
 #[tauri::command]
@@ -119,6 +119,32 @@ pub fn create_collection(
     })
 }
 
+/// Renames an existing collection in SQLite by ID.
+#[tauri::command]
+pub fn rename_collection(
+    state: State<'_, DbState>,
+    id: String,
+    name: String,
+) -> Result<(), String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err("Collection name cannot be empty".to_string());
+    }
+
+    let conn = state.0.lock().map_err(|e| format!("DB lock error: {e}"))?;
+    let updated = conn
+        .execute(
+            "UPDATE collections SET name = ?1 WHERE id = ?2",
+            params![trimmed, id],
+        )
+        .map_err(|e| format!("Failed to rename collection: {e}"))?;
+
+    if updated == 0 {
+        return Err("Collection not found".to_string());
+    }
+    Ok(())
+}
+
 /// Deletes a collection and cascades deletion to its requests.
 #[tauri::command]
 pub fn delete_collection(state: State<'_, DbState>, id: String) -> Result<(), String> {
@@ -196,6 +222,28 @@ pub fn save_request(
     .map_err(|e| format!("Failed to save request: {e}"))?;
 
     Ok(request)
+}
+
+/// Renames an existing saved request in SQLite by ID.
+#[tauri::command]
+pub fn rename_request(state: State<'_, DbState>, id: String, name: String) -> Result<(), String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err("Request name cannot be empty".to_string());
+    }
+
+    let conn = state.0.lock().map_err(|e| format!("DB lock error: {e}"))?;
+    let updated = conn
+        .execute(
+            "UPDATE requests SET name = ?1, updated_at = ?2 WHERE id = ?3",
+            params![trimmed, now_ms(), id],
+        )
+        .map_err(|e| format!("Failed to rename request: {e}"))?;
+
+    if updated == 0 {
+        return Err("Request not found".to_string());
+    }
+    Ok(())
 }
 
 /// Deletes a saved request by its identifier.
@@ -378,4 +426,53 @@ pub fn clear_history(state: State<'_, DbState>) -> Result<(), String> {
     conn.execute("DELETE FROM history", [])
         .map_err(|e| format!("Failed to clear history: {e}"))?;
     Ok(())
+}
+
+/// Writes exported text content (such as collection JSON) to the user's Downloads directory.
+#[tauri::command]
+pub fn save_export_file(
+    app: tauri::AppHandle,
+    file_name: String,
+    content: String,
+) -> Result<String, String> {
+    let base_name = std::path::Path::new(file_name.trim())
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| !n.is_empty())
+        .ok_or_else(|| "Invalid export file name".to_string())?;
+
+    let target_dir = app
+        .path()
+        .download_dir()
+        .or_else(|_| app.path().document_dir())
+        .or_else(|_| app.path().app_data_dir())
+        .map_err(|e| format!("Failed to resolve export directory: {e}"))?;
+
+    std::fs::create_dir_all(&target_dir)
+        .map_err(|e| format!("Failed to create export directory: {e}"))?;
+
+    let mut target_path = target_dir.join(base_name);
+    if target_path.exists() {
+        let stem = target_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("export")
+            .to_string();
+        let ext = target_path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| format!(".{e}"))
+            .unwrap_or_default();
+
+        let mut counter = 2usize;
+        while target_path.exists() {
+            target_path = target_dir.join(format!("{stem}-{counter}{ext}"));
+            counter += 1;
+        }
+    }
+
+    std::fs::write(&target_path, content.as_bytes())
+        .map_err(|e| format!("Failed to write export file: {e}"))?;
+
+    Ok(target_path.to_string_lossy().into_owned())
 }

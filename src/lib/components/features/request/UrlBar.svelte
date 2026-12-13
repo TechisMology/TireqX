@@ -2,6 +2,7 @@
   import Icon from '$lib/components/ui/Icon.svelte';
   import MethodBadge from '$lib/components/ui/MethodBadge.svelte';
   import Dropdown from '$lib/components/ui/Dropdown.svelte';
+  import VariableInput from '$lib/components/ui/VariableInput.svelte';
   import {
     activeTab,
     HTTP_METHODS,
@@ -17,15 +18,21 @@
   $: currentUrl = $activeTab?.url ?? '';
   $: isSending = $activeTab?.isSending ?? false;
 
+  /**
+   * Selects an HTTP method from the dropdown and closes the menu.
+   * @param {HttpMethod} method - Selected HTTP method.
+   * @returns {void}
+   */
   function selectMethod(method: HttpMethod) {
     updateActiveMethod(method);
     methodOpen = false;
   }
 
-  function handleUrlInput(e: Event) {
-    updateActiveUrl((e.currentTarget as HTMLInputElement).value);
-  }
-
+  /**
+   * Submits the active request when Enter is pressed inside the URL bar.
+   * @param {KeyboardEvent} e - Keydown event forwarded from the URL input.
+   * @returns {void}
+   */
   function handleKeydown(e: KeyboardEvent) {
     if (e.key === 'Enter' && !isSending) {
       sendActiveRequest();
@@ -63,13 +70,12 @@
       {/each}
     </Dropdown>
 
-    <input
-      type="text"
+    <VariableInput
       value={currentUrl}
-      on:input={handleUrlInput}
-      on:keydown={handleKeydown}
-      placeholder="Enter request URL (e.g. https://jsonplaceholder.typicode.com/users)"
-      class="input-base flex-1 px-3 text-[13px] font-mono rounded-r-[7px]"
+      onInput={updateActiveUrl}
+      onKeydown={handleKeydown}
+      placeholder="Enter request URL"
+      className="input-base flex-1 min-w-0 px-3 text-[13px] font-mono rounded-r-[7px]"
     />
   </div>
 
