@@ -128,9 +128,28 @@ pub async fn send_http_request(
     let method = Method::from_bytes(method_str.as_bytes())
         .map_err(|_| format!("Invalid HTTP method: {}", payload.method))?;
 
-    let timeout = Duration::from_millis(payload.timeout_ms.unwrap_or(30_000));
-    let client = Client::builder()
-        .timeout(timeout)
+    let mut client_builder = Client::builder()
+        .danger_accept_invalid_certs(!payload.verify_ssl);
+
+    let timeout_ms = payload.timeout_ms.unwrap_or(30_000);
+    if timeout_ms > 0 {
+        client_builder = client_builder.timeout(Duration::from_millis(timeout_ms));
+    }
+
+    let redirect_policy = if payload.follow_redirects {
+        reqwest::redirect::Policy::limited(payload.max_redirects.clamp(1, 50))
+    } else {
+        reqwest::redirect::Policy::none()
+    };
+    client_builder = client_builder.redirect(redirect_policy);
+
+    if let Some(ua) = payload.user_agent.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if !has_header(&payload.headers, "user-agent") {
+            client_builder = client_builder.user_agent(ua);
+        }
+    }
+
+    let client = client_builder
         .build()
         .map_err(|e| format!("Failed to initialize HTTP client: {e}"))?;
 
@@ -351,48 +370,52 @@ pub async fn send_http_request(
                 final_url,
             };
 
-            if let Ok(conn) = state.0.lock() {
-                let req_json =
-                    serde_json::to_string(&history_payload).unwrap_or_else(|_| "{}".into());
-                let res_json = serde_json::to_string(&response_payload).ok();
-                let _ = conn.execute(
-                    "INSERT INTO history (id, method, url, status, status_text, duration_ms, size_bytes, request_json, response_json, created_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-                    params![
-                        next_id("hist"),
-                        method_str,
-                        parsed_url.to_string(),
-                        status_code as i64,
-                        status_text,
-                        total_ms as i64,
-                        size_bytes as i64,
-                        req_json,
-                        res_json,
-                        now_ms(),
-                    ],
-                );
+            if payload.save_history {
+                if let Ok(conn) = state.0.lock() {
+                    let req_json =
+                        serde_json::to_string(&history_payload).unwrap_or_else(|_| "{}".into());
+                    let res_json = serde_json::to_string(&response_payload).ok();
+                    let _ = conn.execute(
+                        "INSERT INTO history (id, method, url, status, status_text, duration_ms, size_bytes, request_json, response_json, created_at)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                        params![
+                            next_id("hist"),
+                            method_str,
+                            parsed_url.to_string(),
+                            status_code as i64,
+                            status_text,
+                            total_ms as i64,
+                            size_bytes as i64,
+                            req_json,
+                            res_json,
+                            now_ms(),
+                        ],
+                    );
+                }
             }
 
             Ok(response_payload)
         }
         Err(err) => {
             let error_message = format_reqwest_error(&err);
-            if let Ok(conn) = state.0.lock() {
-                let req_json =
-                    serde_json::to_string(&history_payload).unwrap_or_else(|_| "{}".into());
-                let _ = conn.execute(
-                    "INSERT INTO history (id, method, url, status, status_text, duration_ms, size_bytes, request_json, response_json, created_at)
-                     VALUES (?1, ?2, ?3, NULL, ?4, ?5, NULL, ?6, NULL, ?7)",
-                    params![
-                        next_id("hist"),
-                        method_str,
-                        parsed_url.to_string(),
-                        &error_message,
-                        ttfb_ms as i64,
-                        req_json,
-                        now_ms(),
-                    ],
-                );
+            if payload.save_history {
+                if let Ok(conn) = state.0.lock() {
+                    let req_json =
+                        serde_json::to_string(&history_payload).unwrap_or_else(|_| "{}".into());
+                    let _ = conn.execute(
+                        "INSERT INTO history (id, method, url, status, status_text, duration_ms, size_bytes, request_json, response_json, created_at)
+                         VALUES (?1, ?2, ?3, NULL, ?4, ?5, NULL, ?6, NULL, ?7)",
+                        params![
+                            next_id("hist"),
+                            method_str,
+                            parsed_url.to_string(),
+                            &error_message,
+                            ttfb_ms as i64,
+                            req_json,
+                            now_ms(),
+                        ],
+                    );
+                }
             }
             Err(error_message)
         }

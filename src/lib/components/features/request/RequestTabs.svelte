@@ -8,11 +8,17 @@
     activeTabId,
     activeEnvironmentId,
     activeEnvironmentName,
+    editingEnvironment,
+    editingEnvironmentId,
     environments,
     addRequestTab,
+    closeEnvironmentEditor,
     closeRequestTab,
-    selectEnvironment
+    closeSettingsView,
+    selectEnvironment,
+    selectRequestTab
   } from '$lib/stores/requests';
+  import { settingsOpen } from '$lib/stores/settings';
 
   let envOpen = false;
   let tabStripEl: HTMLDivElement | undefined;
@@ -49,13 +55,14 @@
     class="flex items-center overflow-x-auto no-scrollbar min-w-0 h-full"
   >
     {#each $requestTabs as tab (tab.id)}
+      {@const isTabActive = !$settingsOpen && $editingEnvironmentId === null && $activeTabId === tab.id}
       <div
         role="tab"
         tabindex="0"
-        aria-selected={$activeTabId === tab.id}
-        on:click={() => activeTabId.set(tab.id)}
-        on:keydown={(e) => e.key === 'Enter' && activeTabId.set(tab.id)}
-        class="req-tab {$activeTabId === tab.id ? 'req-tab-active' : ''}"
+        aria-selected={isTabActive}
+        on:click={() => selectRequestTab(tab.id)}
+        on:keydown={(e) => e.key === 'Enter' && selectRequestTab(tab.id)}
+        class="req-tab {isTabActive ? 'req-tab-active' : ''}"
       >
         <MethodBadge method={tab.method} size="sm" />
         <span class="truncate">{tab.name}</span>
@@ -72,6 +79,46 @@
         </button>
       </div>
     {/each}
+
+    {#if $editingEnvironment}
+      <div
+        role="tab"
+        tabindex="0"
+        aria-selected={!$settingsOpen}
+        class="req-tab {!$settingsOpen ? 'req-tab-active' : ''}"
+      >
+        <Icon name="box" size={13} className="text-primary shrink-0" />
+        <span class="truncate">{$editingEnvironment.name}</span>
+        <button
+          type="button"
+          on:click|stopPropagation={closeEnvironmentEditor}
+          class="btn-ghost w-4 h-4 p-0.5 text-text-muted hover:text-text-main"
+          aria-label="Close environment tab"
+        >
+          <Icon name="x" size={12} />
+        </button>
+      </div>
+    {/if}
+
+    {#if $settingsOpen}
+      <div
+        role="tab"
+        tabindex="0"
+        aria-selected="true"
+        class="req-tab req-tab-active"
+      >
+        <Icon name="settings" size={13} className="text-primary shrink-0" />
+        <span class="truncate">Settings</span>
+        <button
+          type="button"
+          on:click|stopPropagation={closeSettingsView}
+          class="btn-ghost w-4 h-4 p-0.5 text-text-muted hover:text-text-main"
+          aria-label="Close settings tab"
+        >
+          <Icon name="x" size={12} />
+        </button>
+      </div>
+    {/if}
 
     <IconButton icon="plus" size={16} on:click={addRequestTab} title="New Tab" className="ml-1 w-8 h-8 shrink-0" />
   </div>

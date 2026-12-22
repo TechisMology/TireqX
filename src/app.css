@@ -104,6 +104,26 @@
     @apply border border-border rounded-lg p-4 bg-bg-surface shadow-2xs;
   }
 
+  .setting-row {
+    @apply flex flex-wrap items-center justify-between gap-4 py-3.5 border-b border-border/70 last:border-b-0;
+  }
+
+  .toggle-switch {
+    @apply relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border border-border bg-bg-surface-subtle transition-colors cursor-pointer;
+  }
+
+  .toggle-switch-on {
+    @apply border-primary bg-primary;
+  }
+
+  .toggle-thumb {
+    @apply inline-block h-3.5 w-3.5 translate-x-0.5 rounded-full bg-white shadow-xs transition-transform;
+  }
+
+  .toggle-thumb-on {
+    @apply translate-x-4;
+  }
+
   .empty-dashed-box {
     @apply border border-dashed border-border rounded-lg p-6 text-center text-[12px] text-text-muted bg-bg-surface;
   }
@@ -169,6 +189,30 @@
   .var-suggest-val {
     @apply font-mono text-[11px] text-text-muted truncate;
   }
+
+  /* ── Script Editor & IntelliSense Hints ── */
+  .code-editor-wrap {
+    @apply flex rounded-lg border border-border bg-bg-surface overflow-hidden focus-within:border-primary focus-within:ring-1 focus-within:ring-primary/20 transition-all;
+  }
+
+  .code-editor-gutter {
+    @apply w-10 py-3 pr-2.5 text-right font-mono text-[12px] leading-[1.6] text-text-muted bg-bg-main/70 border-r border-border/70 select-none overflow-hidden shrink-0;
+  }
+
+  .code-editor-textarea {
+    @apply flex-1 min-w-0 p-3 bg-transparent font-mono text-[13px] leading-[1.6] text-text-main placeholder-text-muted outline-none resize-none whitespace-pre overflow-auto;
+  }
+
+  .hint-kind-badge {
+    @apply inline-flex items-center justify-center w-5 h-4 rounded text-[9px] font-mono font-bold uppercase shrink-0;
+  }
+
+  .hint-kind-object   { @apply bg-primary-subtle text-primary; }
+  .hint-kind-method   { @apply bg-purple-500/15 text-purple-600; }
+  .hint-kind-property { @apply bg-sky-500/15 text-sky-600; }
+  .hint-kind-env      { @apply bg-emerald-500/15 text-emerald-600; }
+  .hint-kind-variable { @apply bg-amber-500/15 text-amber-600; }
+  .hint-kind-keyword  { @apply bg-bg-surface-subtle text-text-secondary; }
 
   /* ── Navigation Rail & Drawer ── */
   .nav-rail {

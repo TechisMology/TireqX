@@ -54,9 +54,10 @@ pub fn init_db(app_data_dir: &Path) -> Result<Connection, String> {
             headers_json     TEXT NOT NULL DEFAULT '[]',
             body_type        TEXT NOT NULL DEFAULT 'none',
             body_content     TEXT NOT NULL DEFAULT '',
-            body_config_json TEXT NOT NULL DEFAULT '{}',
-            auth_json        TEXT NOT NULL DEFAULT '{}',
-            sort_order       INTEGER NOT NULL DEFAULT 0,
+            body_config_json   TEXT NOT NULL DEFAULT '{}',
+            auth_json          TEXT NOT NULL DEFAULT '{}',
+            pre_request_script TEXT NOT NULL DEFAULT '',
+            sort_order         INTEGER NOT NULL DEFAULT 0,
             updated_at       INTEGER NOT NULL
         );
 
@@ -119,6 +120,14 @@ fn migrate_schema(conn: &Connection) -> Result<(), String> {
             [],
         )
         .map_err(|e| format!("Failed to migrate requests.auth_json: {e}"))?;
+    }
+
+    if !columns.iter().any(|c| c == "pre_request_script") {
+        conn.execute(
+            "ALTER TABLE requests ADD COLUMN pre_request_script TEXT NOT NULL DEFAULT ''",
+            [],
+        )
+        .map_err(|e| format!("Failed to migrate requests.pre_request_script: {e}"))?;
     }
 
     Ok(())
@@ -220,8 +229,8 @@ fn seed_initial_data(conn: &Connection) -> Result<(), String> {
         sample_requests
     {
         conn.execute(
-            "INSERT INTO requests (id, collection_id, name, method, url, params_json, headers_json, body_type, body_content, body_config_json, auth_json, sort_order, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, '[]', ?7, ?8, '{}', '{}', ?9, ?10)",
+            "INSERT INTO requests (id, collection_id, name, method, url, params_json, headers_json, body_type, body_content, body_config_json, auth_json, pre_request_script, sort_order, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, '[]', ?7, ?8, '{}', '{}', '', ?9, ?10)",
             params![id, col_id, name, method, url, params_json, body_type, body_content, sort_order, ts],
         )
         .map_err(|e| format!("Failed to seed request {id}: {e}"))?;
@@ -298,6 +307,7 @@ mod tests {
 
         assert!(cols.iter().any(|c| c == "body_config_json"));
         assert!(cols.iter().any(|c| c == "auth_json"));
+        assert!(cols.iter().any(|c| c == "pre_request_script"));
 
         drop(stmt);
         drop(conn);

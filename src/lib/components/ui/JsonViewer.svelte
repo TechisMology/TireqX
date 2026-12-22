@@ -4,6 +4,7 @@
 
   export let value: unknown;
   export let wrapLines: boolean = false;
+  export let fontSize: number = 13;
   export let collapsedPaths: Set<string> = new Set();
 
   interface VisibleJsonLine extends JsonLine {
@@ -80,7 +81,7 @@
   }
 </script>
 
-<div class="json-viewer">
+<div class="json-viewer" style="font-size: {fontSize}px;">
   {#each visibleLines as line (line.lineNumber)}
     <div class="json-line">
       <div class="json-gutter">

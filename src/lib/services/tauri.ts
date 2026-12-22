@@ -63,6 +63,7 @@ export interface RequestItem {
   urlEncoded: KeyValueRow[];
   binaryFile: BinaryFilePayload | null;
   auth: AuthConfig;
+  preRequestScript?: string;
   sortOrder: number;
   updatedAt: number;
 }
@@ -103,6 +104,16 @@ export interface HttpRequestPayload {
   binaryFile: BinaryFilePayload | null;
   auth: AuthConfig;
   timeoutMs?: number;
+  verifySsl?: boolean;
+  followRedirects?: boolean;
+  maxRedirects?: number;
+  userAgent?: string;
+  saveHistory?: boolean;
+}
+
+export interface StorageInfo {
+  dbPath: string;
+  dbSizeBytes: number;
 }
 
 export interface HttpHeader {
@@ -278,6 +289,15 @@ export async function clearHistory(): Promise<void> {
  */
 export async function saveExportFile(fileName: string, content: string): Promise<string> {
   return invoke<string>('save_export_file', { fileName, content });
+}
+
+/**
+ * Retrieves local SQLite database path and file size from the Tauri backend.
+ * @returns {Promise<StorageInfo | null>} Database path and byte size, or `null` outside Tauri.
+ */
+export async function getStorageInfo(): Promise<StorageInfo | null> {
+  if (!isTauri()) return null;
+  return invoke<StorageInfo>('get_storage_info');
 }
 
 /**

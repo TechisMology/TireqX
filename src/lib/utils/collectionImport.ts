@@ -1,4 +1,4 @@
-import type {
+  import type {
   AuthConfig,
   BodyType,
   FormDataRow,
@@ -344,6 +344,20 @@ function collectPostmanItems(
     const { url, params } = fromPostmanUrl(req.url);
     const bodyFields = fromPostmanBody(req.body, headers);
 
+    let preRequestScript = '';
+    if (Array.isArray(obj.event)) {
+      const preEvent = obj.event.find(
+        (ev): ev is Record<string, unknown> =>
+          ev !== null && typeof ev === 'object' && (ev as Record<string, unknown>).listen === 'prerequest'
+      );
+      const scriptExec = (preEvent?.script as { exec?: unknown } | undefined)?.exec;
+      if (Array.isArray(scriptExec)) {
+        preRequestScript = scriptExec.map(String).join('\n');
+      } else if (typeof scriptExec === 'string') {
+        preRequestScript = scriptExec;
+      }
+    }
+
     out.push({
       name: `${folderPrefix}${rawName}`,
       method: normalizeImportedMethod(req.method),
@@ -352,6 +366,7 @@ function collectPostmanItems(
       headers,
       ...bodyFields,
       auth: fromPostmanAuth(req.auth),
+      preRequestScript,
       sortOrder: out.length
     });
   }
@@ -419,6 +434,7 @@ export function parseCollectionImport(rawJson: string): ImportedCollectionData {
         auth: defaultAuthConfig(
           r.auth && typeof r.auth === 'object' ? (r.auth as Partial<AuthConfig>) : undefined
         ),
+        preRequestScript: typeof r.preRequestScript === 'string' ? r.preRequestScript : '',
         sortOrder: typeof r.sortOrder === 'number' ? r.sortOrder : idx
       }));
 

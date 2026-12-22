@@ -10,44 +10,60 @@
   import SettingsPanel from '$lib/components/features/settings/SettingsPanel.svelte';
   import {
     addRequestTab,
+    openSettingsView,
     sidebarDrawerOpen,
     sidebarTab,
     type SidebarTabId
   } from '$lib/stores/requests';
+  import {
+    appSettings,
+    isDarkThemeActive,
+    updateSettings
+  } from '$lib/stores/settings';
 
   const DEFAULT_DRAWER_WIDTH = 260;
   const MIN_DRAWER_WIDTH = 200;
   const MAX_DRAWER_WIDTH = 480;
 
-  let isDark = false;
+  let systemDark = false;
   let drawerWidth = DEFAULT_DRAWER_WIDTH;
   let startWidth = DEFAULT_DRAWER_WIDTH;
   let isResizing = false;
 
+  $: isDark =
+    $appSettings.theme === 'system' ? systemDark : isDarkThemeActive($appSettings.theme);
+
+  /**
+   * Clamps a candidate drawer width within the allowed pixel bounds.
+   * @param {number} width - Desired drawer width in pixels.
+   * @returns {number} Clamped width within `[MIN_DRAWER_WIDTH, MAX_DRAWER_WIDTH]`.
+   */
   function clampWidth(width: number): number {
     return Math.min(MAX_DRAWER_WIDTH, Math.max(MIN_DRAWER_WIDTH, width));
   }
 
   onMount(() => {
-    const savedTheme = localStorage.getItem('theme');
-    if (savedTheme === 'dark' || savedTheme === 'light') {
-      isDark = savedTheme === 'dark';
-    } else {
-      isDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    }
-    document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    systemDark = media.matches;
+    const onMediaChange = (e: MediaQueryListEvent) => {
+      systemDark = e.matches;
+    };
+    media.addEventListener('change', onMediaChange);
 
     const savedWidth = Number(localStorage.getItem('drawerWidth'));
     if (!Number.isNaN(savedWidth) && savedWidth > 0) {
       drawerWidth = clampWidth(savedWidth);
     }
+
+    return () => media.removeEventListener('change', onMediaChange);
   });
 
-  function toggleTheme() {
-    isDark = !isDark;
-    const theme = isDark ? 'dark' : 'light';
-    document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem('theme', theme);
+  /**
+   * Toggles between light and dark theme via the shared settings store.
+   * @returns {void}
+   */
+  function toggleTheme(): void {
+    updateSettings({ theme: isDark ? 'light' : 'dark' });
   }
 
   /**
@@ -55,12 +71,19 @@
    * @param {SidebarTabId} tab - Target sidebar section identifier.
    * @returns {void}
    */
-  function selectTab(tab: SidebarTabId) {
+  function selectTab(tab: SidebarTabId): void {
     if ($sidebarTab === tab) {
-      sidebarDrawerOpen.update((open) => !open);
+      const nextOpen = !$sidebarDrawerOpen;
+      sidebarDrawerOpen.set(nextOpen);
+      if (tab === 'settings' && nextOpen) {
+        openSettingsView();
+      }
     } else {
       sidebarTab.set(tab);
       sidebarDrawerOpen.set(true);
+      if (tab === 'settings') {
+        openSettingsView();
+      }
     }
   }
 

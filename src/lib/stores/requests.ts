@@ -34,6 +34,17 @@ import {
   syncParamsFromUrl
 } from '$lib/utils/url';
 import type { ImportedCollectionData } from '$lib/utils/collectionImport';
+import {
+  activeSettingsSection,
+  appSettings,
+  settingsOpen,
+  type SettingsSectionId
+} from '$lib/stores/settings';
+import {
+  executePreRequestScript,
+  type PreRequestExecutionResult,
+  type ScriptLogEntry
+} from '$lib/utils/preRequestScript';
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';
 export type SidebarTabId = 'collections' | 'history' | 'environments' | 'settings';
@@ -87,6 +98,9 @@ export interface WorkspaceTab {
   urlEncoded: KeyValueRow[];
   binaryFile: BinaryFilePayload | null;
   auth: AuthConfig;
+  preRequestScript: string;
+  preRequestLogs: ScriptLogEntry[];
+  preRequestError: string | null;
   isDirty: boolean;
   isSending: boolean;
   response: HttpResponsePayload | null;
@@ -221,6 +235,9 @@ const defaultTab: WorkspaceTab = {
   urlEncoded: [emptyRow()],
   binaryFile: null,
   auth: defaultAuthConfig(),
+  preRequestScript: '',
+  preRequestLogs: [],
+  preRequestError: null,
   isDirty: false,
   isSending: false,
   response: null,
@@ -233,6 +250,7 @@ export const historyItems = writable<HistoryItem[]>([]);
 export const requestTabs = writable<WorkspaceTab[]>([defaultTab]);
 export const activeTabId = writable<string>('1');
 export const activeEnvironmentId = writable<string | null>(null);
+export const editingEnvironmentId = writable<string | null>(null);
 export const saveModalOpen = writable<boolean>(false);
 export const isSavingTab = writable<boolean>(false);
 export const lastSavedTabId = writable<string | null>(null);
@@ -248,6 +266,11 @@ export const activeTab = derived(
 export const activeEnvironment = derived(
   [environments, activeEnvironmentId],
   ([$envs, $activeId]) => $envs.find((e) => e.id === $activeId) ?? null
+);
+
+export const editingEnvironment = derived(
+  [environments, editingEnvironmentId],
+  ([$envs, $editId]) => $envs.find((e) => e.id === $editId) ?? null
 );
 
 export const activeEnvironmentName = derived(
@@ -284,6 +307,9 @@ function mapRequestToTab(req: RequestItem, idOverride?: string): WorkspaceTab {
     urlEncoded: ensureTrailingEmptyRow(req.urlEncoded ?? []),
     binaryFile: req.binaryFile ?? null,
     auth: defaultAuthConfig(req.auth),
+    preRequestScript: req.preRequestScript ?? '',
+    preRequestLogs: [],
+    preRequestError: null,
     isDirty: false,
     isSending: false,
     response: null,
@@ -299,10 +325,11 @@ export async function initWorkspace() {
   if (!isTauri()) return;
 
   try {
+    const historyLimit = get(appSettings).historyLimit;
     const [cols, envs, hist] = await Promise.all([
       getCollections(),
       getEnvironments(),
-      getHistory(50)
+      getHistory(historyLimit)
     ]);
 
     collections.set(cols);
@@ -346,13 +373,68 @@ export function openNewRequestTab(collectionId?: string | null): void {
     urlEncoded: [emptyRow()],
     binaryFile: null,
     auth: defaultAuthConfig(),
+    preRequestScript: '',
+    preRequestLogs: [],
+    preRequestError: null,
     isDirty: true,
     isSending: false,
     response: null,
     error: null
   };
   requestTabs.update((tabs) => [...tabs, newTab]);
+  settingsOpen.set(false);
+  editingEnvironmentId.set(null);
   activeTabId.set(nextId);
+}
+
+/**
+ * Selects a request tab by ID and closes any open environment or settings view.
+ * @param {string} id - Request tab ID to activate.
+ * @returns {void}
+ */
+export function selectRequestTab(id: string): void {
+  settingsOpen.set(false);
+  editingEnvironmentId.set(null);
+  activeTabId.set(id);
+}
+
+/**
+ * Opens an environment in the main workspace editor area.
+ * @param {string} id - Environment ID to inspect and edit.
+ * @returns {void}
+ */
+export function openEnvironmentEditor(id: string): void {
+  settingsOpen.set(false);
+  editingEnvironmentId.set(id);
+}
+
+/**
+ * Closes the main workspace environment editor and returns to the active request tab.
+ * @returns {void}
+ */
+export function closeEnvironmentEditor(): void {
+  editingEnvironmentId.set(null);
+}
+
+/**
+ * Opens the main workspace settings view at the requested section.
+ * @param {SettingsSectionId} [section] - Optional settings category to activate.
+ * @returns {void}
+ */
+export function openSettingsView(section?: SettingsSectionId): void {
+  if (section) {
+    activeSettingsSection.set(section);
+  }
+  editingEnvironmentId.set(null);
+  settingsOpen.set(true);
+}
+
+/**
+ * Closes the main workspace settings view and returns to the active request tab.
+ * @returns {void}
+ */
+export function closeSettingsView(): void {
+  settingsOpen.set(false);
 }
 
 /**
@@ -393,6 +475,8 @@ export function closeRequestTab(id: string) {
  * @returns {void}
  */
 export function openRequestInTab(req: RequestItem) {
+  settingsOpen.set(false);
+  editingEnvironmentId.set(null);
   const existing = get(requestTabs).find((t) => t.savedRequestId === req.id);
   if (existing) {
     activeTabId.set(existing.id);
@@ -410,6 +494,8 @@ export function openRequestInTab(req: RequestItem) {
  * @returns {void}
  */
 export function openHistoryInTab(item: HistoryItem) {
+  settingsOpen.set(false);
+  editingEnvironmentId.set(null);
   const tabId = `hist-${item.id}`;
   const existing = get(requestTabs).find((t) => t.id === tabId);
   if (existing) {
@@ -438,6 +524,9 @@ export function openHistoryInTab(item: HistoryItem) {
     urlEncoded: ensureTrailingEmptyRow(item.request.urlEncoded ?? []),
     binaryFile: item.request.binaryFile ?? null,
     auth: defaultAuthConfig(item.request.auth),
+    preRequestScript: '',
+    preRequestLogs: [],
+    preRequestError: null,
     isDirty: false,
     isSending: false,
     response: item.response,
@@ -559,7 +648,108 @@ function findUnresolvedVariables(text: string): string[] {
 }
 
 /**
- * Executes the active request tab with resolved environment variables and updates response state.
+ * Builds a flat key-value map of enabled variables from an environment record.
+ * @param {EnvironmentItem | null} env - Active environment or `null`.
+ * @returns {Record<string, string>} Lookup map of enabled variable keys and values.
+ */
+function buildEnvVarMap(env: EnvironmentItem | null): Record<string, string> {
+  const vars: Record<string, string> = {};
+  if (!env) return vars;
+  for (const v of env.variables) {
+    if (v.enabled && v.key.trim()) {
+      vars[v.key.trim()] = v.value;
+    }
+  }
+  return vars;
+}
+
+/**
+ * Applies environment mutations produced by a pre-request script to the active environment store & SQLite.
+ * @param {EnvironmentItem | null} env - Currently active environment.
+ * @param {Record<string, string>} updates - Key-value pairs set via `pm.environment.set`.
+ * @param {string[]} unsets - Keys removed via `pm.environment.unset`.
+ * @returns {Promise<void>}
+ */
+async function applyScriptEnvChanges(
+  env: EnvironmentItem | null,
+  updates: Record<string, string>,
+  unsets: string[]
+): Promise<void> {
+  if (!env) return;
+  const updateKeys = Object.keys(updates);
+  if (updateKeys.length === 0 && unsets.length === 0) return;
+
+  const unsetSet = new Set(unsets);
+  await mutateEnvironmentVariables(
+    env.id,
+    (currentVars) => {
+      const next = currentVars
+        .filter((v) => !unsetSet.has(v.key.trim()))
+        .map((v) => {
+          const k = v.key.trim();
+          if (k in updates) {
+            return { ...v, enabled: true, value: updates[k] };
+          }
+          return v;
+        });
+
+      const existingKeys = new Set(next.map((v) => v.key.trim()));
+      for (const key of updateKeys) {
+        if (!existingKeys.has(key)) {
+          next.push({
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            enabled: true,
+            key,
+            value: updates[key]
+          });
+        }
+      }
+      return next;
+    },
+    true
+  );
+}
+
+/**
+ * Executes the active tab's pre-request script standalone (without sending HTTP) for testing and debugging.
+ * @returns {Promise<PreRequestExecutionResult | null>} Script execution result, or `null` when no tab is active.
+ */
+export async function runActivePreRequestScript(): Promise<PreRequestExecutionResult | null> {
+  const tab = get(activeTab);
+  if (!tab) return null;
+
+  await flushPendingEnvironmentSaves();
+  const env = get(activeEnvironment);
+  const envVars = buildEnvVarMap(env);
+
+  const result = await executePreRequestScript({
+    script: tab.preRequestScript,
+    method: tab.method,
+    url: stripQueryFromUrl(tab.url),
+    headers: tab.headers,
+    params: tab.params,
+    envVars
+  });
+
+  await applyScriptEnvChanges(env, result.envUpdates, result.envUnsets);
+
+  requestTabs.update((tabs) =>
+    tabs.map((t) =>
+      t.id === tab.id
+        ? {
+            ...t,
+            preRequestLogs: result.logs,
+            preRequestError: result.error
+          }
+        : t
+    )
+  );
+
+  return result;
+}
+
+/**
+ * Executes the active request tab (running any Pre-request Script first), resolves environment variables, and updates response state.
  * @returns {Promise<void>}
  */
 export async function sendActiveRequest() {
@@ -569,17 +759,61 @@ export async function sendActiveRequest() {
   await flushPendingEnvironmentSaves();
 
   const env = get(activeEnvironment);
-  const vars: Record<string, string> = {};
-  if (env) {
-    for (const v of env.variables) {
-      if (v.enabled && v.key.trim()) {
-        vars[v.key.trim()] = v.value;
-      }
+  const vars = buildEnvVarMap(env);
+  let effectiveUrl = stripQueryFromUrl(tab.url);
+  let effectiveParams = tab.params;
+  let effectiveHeaders = tab.headers;
+
+  if (tab.preRequestScript.trim()) {
+    const scriptResult = await executePreRequestScript({
+      script: tab.preRequestScript,
+      method: tab.method,
+      url: effectiveUrl,
+      headers: effectiveHeaders,
+      params: effectiveParams,
+      envVars: vars
+    });
+
+    await applyScriptEnvChanges(env, scriptResult.envUpdates, scriptResult.envUnsets);
+
+    for (const key of scriptResult.envUnsets) {
+      delete vars[key];
     }
+    Object.assign(vars, scriptResult.envUpdates, scriptResult.localVars);
+
+    requestTabs.update((tabs) =>
+      tabs.map((t) =>
+        t.id === tab.id
+          ? {
+              ...t,
+              preRequestLogs: scriptResult.logs,
+              preRequestError: scriptResult.error
+            }
+          : t
+      )
+    );
+
+    if (!scriptResult.ok) {
+      requestTabs.update((tabs) =>
+        tabs.map((t) =>
+          t.id === tab.id ? { ...t, error: scriptResult.error } : t
+        )
+      );
+      return;
+    }
+
+    effectiveUrl = stripQueryFromUrl(scriptResult.url);
+    effectiveParams = scriptResult.params;
+    effectiveHeaders = scriptResult.headers;
+  } else if (tab.preRequestLogs.length > 0 || tab.preRequestError) {
+    requestTabs.update((tabs) =>
+      tabs.map((t) =>
+        t.id === tab.id ? { ...t, preRequestLogs: [], preRequestError: null } : t
+      )
+    );
   }
 
-  const baseUrl = stripQueryFromUrl(tab.url);
-  const resolvedUrl = resolveVariables(baseUrl, vars);
+  const resolvedUrl = resolveVariables(effectiveUrl, vars);
   const unresolvedInUrl = findUnresolvedVariables(resolvedUrl);
   if (unresolvedInUrl.length > 0) {
     const missingList = unresolvedInUrl.join(', ');
@@ -598,7 +832,7 @@ export async function sendActiveRequest() {
   );
 
   try {
-    const resolvedParams = tab.params
+    const resolvedParams = effectiveParams
       .filter((p) => p.key.trim() !== '')
       .map((p) => ({
         ...p,
@@ -606,7 +840,7 @@ export async function sendActiveRequest() {
         value: resolveVariables(p.value, vars)
       }));
 
-    const resolvedHeaders = tab.headers
+    const resolvedHeaders = effectiveHeaders
       .filter((h) => h.key.trim() !== '')
       .map((h) => ({
         ...h,
@@ -640,6 +874,8 @@ export async function sendActiveRequest() {
       apiKeyIn: tab.auth.apiKeyIn
     };
 
+    const currentSettings = get(appSettings);
+
     const response = await sendHttpRequest({
       method: tab.method,
       url: resolvedUrl,
@@ -651,7 +887,13 @@ export async function sendActiveRequest() {
       formData: resolvedFormData,
       urlEncoded: resolvedUrlEncoded,
       binaryFile: tab.binaryFile,
-      auth: resolvedAuth
+      auth: resolvedAuth,
+      timeoutMs: currentSettings.timeoutMs,
+      verifySsl: currentSettings.verifySsl,
+      followRedirects: currentSettings.followRedirects,
+      maxRedirects: currentSettings.maxRedirects,
+      userAgent: currentSettings.userAgent,
+      saveHistory: currentSettings.saveHistory
     });
 
     requestTabs.update((tabs) =>
@@ -668,7 +910,7 @@ export async function sendActiveRequest() {
     );
   } finally {
     if (isTauri()) {
-      const hist = await getHistory(50).catch(() => null);
+      const hist = await getHistory(get(appSettings).historyLimit).catch(() => null);
       if (hist) historyItems.set(hist);
     }
   }
@@ -737,6 +979,7 @@ export async function saveActiveTab(customName?: string, customCollectionId?: st
       urlEncoded: tab.urlEncoded.filter((r) => r.key.trim() || r.value.trim() || r.description.trim()),
       binaryFile: tab.binaryFile,
       auth: tab.auth,
+      preRequestScript: tab.preRequestScript,
       sortOrder: 0,
       updatedAt: Date.now()
     });
@@ -1031,13 +1274,13 @@ export async function selectEnvironment(id: string | null) {
 }
 
 /**
- * Creates a new environment pre-populated with a starter `baseUrl` variable and activates it.
+ * Creates a new environment pre-populated with a starter `baseUrl` variable, activates it, and opens it in the editor.
  * @param {string} name - Name for the new environment.
- * @returns {Promise<void>}
+ * @returns {Promise<EnvironmentItem | null>} Newly created environment record, or `null` if empty.
  */
-export async function createNewEnvironment(name: string) {
+export async function createNewEnvironment(name: string): Promise<EnvironmentItem | null> {
   const trimmed = name.trim();
-  if (!trimmed) return;
+  if (!trimmed) return null;
 
   const starterVars: EnvironmentVar[] = [
     { id: String(Date.now()), enabled: true, key: 'baseUrl', value: 'https://api.example.com' }
@@ -1056,7 +1299,9 @@ export async function createNewEnvironment(name: string) {
       localEnv
     ]);
     activeEnvironmentId.set(localEnv.id);
-    return;
+    settingsOpen.set(false);
+    editingEnvironmentId.set(localEnv.id);
+    return localEnv;
   }
 
   const saved = await tauriSaveEnvironment({
@@ -1067,6 +1312,38 @@ export async function createNewEnvironment(name: string) {
     updatedAt: Date.now()
   });
   activeEnvironmentId.set(saved.id);
+  settingsOpen.set(false);
+  editingEnvironmentId.set(saved.id);
+  environments.set(await getEnvironments());
+  return saved;
+}
+
+/**
+ * Renames an existing environment in the store and SQLite.
+ * @param {string} id - Environment ID to rename.
+ * @param {string} name - New display name for the environment.
+ * @returns {Promise<void>}
+ */
+export async function renameEnvironmentItem(id: string, name: string): Promise<void> {
+  const trimmed = name.trim();
+  if (!trimmed) return;
+
+  let updatedEnv: EnvironmentItem | null = null;
+  environments.update((list) =>
+    list.map((e) => {
+      if (e.id !== id) return e;
+      updatedEnv = { ...e, name: trimmed, updatedAt: Date.now() };
+      return updatedEnv;
+    })
+  );
+
+  if (!updatedEnv || !isTauri()) return;
+  const existingTimer = envSaveTimers.get(id);
+  if (existingTimer) {
+    clearTimeout(existingTimer);
+    envSaveTimers.delete(id);
+  }
+  await tauriSaveEnvironment(updatedEnv);
   environments.set(await getEnvironments());
 }
 
@@ -1143,6 +1420,9 @@ export async function removeEnvironment(id: string) {
   environments.update((list) => list.filter((e) => e.id !== id));
   if (get(activeEnvironmentId) === id) {
     activeEnvironmentId.set(null);
+  }
+  if (get(editingEnvironmentId) === id) {
+    editingEnvironmentId.set(null);
   }
   if (!isTauri()) return;
   await tauriDeleteEnvironment(id);

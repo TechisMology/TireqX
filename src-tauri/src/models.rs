@@ -154,6 +154,8 @@ pub struct RequestItem {
     #[serde(default)]
     pub auth: AuthConfig,
     #[serde(default)]
+    pub pre_request_script: String,
+    #[serde(default)]
     pub sort_order: i64,
     #[serde(default)]
     pub updated_at: i64,
@@ -190,6 +192,16 @@ pub struct EnvironmentItem {
     pub updated_at: i64,
 }
 
+/// Returns `true` as the default boolean value for serde fields.
+fn default_true() -> bool {
+    true
+}
+
+/// Returns the default maximum redirect count (`10`).
+fn default_max_redirects() -> usize {
+    10
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HttpRequestPayload {
@@ -214,6 +226,23 @@ pub struct HttpRequestPayload {
     #[serde(default)]
     pub auth: AuthConfig,
     pub timeout_ms: Option<u64>,
+    #[serde(default = "default_true")]
+    pub verify_ssl: bool,
+    #[serde(default = "default_true")]
+    pub follow_redirects: bool,
+    #[serde(default = "default_max_redirects")]
+    pub max_redirects: usize,
+    #[serde(default)]
+    pub user_agent: Option<String>,
+    #[serde(default = "default_true")]
+    pub save_history: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageInfo {
+    pub db_path: String,
+    pub db_size_bytes: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -5,6 +5,7 @@
   import KeyValueTable, { type KeyValueRow } from './KeyValueTable.svelte';
   import BodyEditor from './BodyEditor.svelte';
   import AuthEditor from './AuthEditor.svelte';
+  import PreRequestEditor from './PreRequestEditor.svelte';
   import {
     AUTH_TYPES,
     BODY_TYPES,
@@ -22,6 +23,7 @@
   $: activeHeadersCount = ($activeTab?.headers ?? []).filter((r) => r.enabled && r.key.trim()).length;
   $: bodyBadge = BODY_TYPES.find((b) => b.id === $activeTab?.bodyType)?.short || undefined;
   $: authBadge = AUTH_TYPES.find((a) => a.id === $activeTab?.auth?.authType)?.short || undefined;
+  $: hasPreRequest = Boolean($activeTab?.preRequestScript?.trim());
   $: justSaved = $lastSavedTabId !== null && $lastSavedTabId === $activeTab?.id;
 
   $: tabs = [
@@ -29,7 +31,7 @@
     { id: 'headers', label: 'Headers', badge: activeHeadersCount || undefined },
     { id: 'body', label: 'Body', badge: bodyBadge },
     { id: 'auth', label: 'Authorization', badge: authBadge },
-    { id: 'pre-request', label: 'Pre-request Script' },
+    { id: 'pre-request', label: 'Pre-request Script', badge: hasPreRequest ? 'JS' : undefined },
     { id: 'tests', label: 'Tests' },
     { id: 'settings', label: 'Settings' }
   ] as TabItem[];
@@ -126,6 +128,8 @@
     <BodyEditor />
   {:else if activeSection === 'auth'}
     <AuthEditor />
+  {:else if activeSection === 'pre-request'}
+    <PreRequestEditor />
   {:else}
     <div class="empty-dashed-box">
       Configuration for this section is coming soon.

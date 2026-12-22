@@ -36,6 +36,7 @@ pub fn run() {
             commands::storage::get_history,
             commands::storage::clear_history,
             commands::storage::save_export_file,
+            commands::storage::get_storage_info,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

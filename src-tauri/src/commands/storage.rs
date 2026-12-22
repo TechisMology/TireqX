@@ -2,6 +2,7 @@ use crate::db::{next_id, now_ms, DbState};
 use crate::models::{
     default_raw_content_type, AuthConfig, BodyConfig, CollectionWithRequests, EnvironmentItem,
     EnvironmentVar, HistoryItem, HttpRequestPayload, HttpResponsePayload, KeyValueRow, RequestItem,
+    StorageInfo,
 };
 use rusqlite::params;
 use tauri::{Manager, State};
@@ -31,7 +32,7 @@ pub fn get_collections(state: State<'_, DbState>) -> Result<Vec<CollectionWithRe
 
     let mut req_stmt = conn
         .prepare(
-            "SELECT id, collection_id, name, method, url, params_json, headers_json, body_type, body_content, body_config_json, auth_json, sort_order, updated_at
+            "SELECT id, collection_id, name, method, url, params_json, headers_json, body_type, body_content, body_config_json, auth_json, pre_request_script, sort_order, updated_at
              FROM requests ORDER BY sort_order ASC, updated_at ASC",
         )
         .map_err(|e| format!("Failed to prepare requests query: {e}"))?;
@@ -42,6 +43,7 @@ pub fn get_collections(state: State<'_, DbState>) -> Result<Vec<CollectionWithRe
             let headers_json: String = row.get(6)?;
             let body_config_json: String = row.get(9)?;
             let auth_json: String = row.get(10)?;
+            let pre_request_script: String = row.get(11)?;
 
             let params: Vec<KeyValueRow> = serde_json::from_str(&params_json).unwrap_or_default();
             let headers: Vec<KeyValueRow> = serde_json::from_str(&headers_json).unwrap_or_default();
@@ -64,8 +66,9 @@ pub fn get_collections(state: State<'_, DbState>) -> Result<Vec<CollectionWithRe
                 url_encoded: body_config.url_encoded,
                 binary_file: body_config.binary_file,
                 auth,
-                sort_order: row.get(11)?,
-                updated_at: row.get(12)?,
+                pre_request_script,
+                sort_order: row.get(12)?,
+                updated_at: row.get(13)?,
             })
         })
         .map_err(|e| format!("Failed to query requests: {e}"))?
@@ -188,8 +191,8 @@ pub fn save_request(
         .map_err(|e| format!("Failed to serialize auth config: {e}"))?;
 
     conn.execute(
-        "INSERT INTO requests (id, collection_id, name, method, url, params_json, headers_json, body_type, body_content, body_config_json, auth_json, sort_order, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+        "INSERT INTO requests (id, collection_id, name, method, url, params_json, headers_json, body_type, body_content, body_config_json, auth_json, pre_request_script, sort_order, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
          ON CONFLICT(id) DO UPDATE SET
            collection_id = excluded.collection_id,
            name = excluded.name,
@@ -201,6 +204,7 @@ pub fn save_request(
            body_content = excluded.body_content,
            body_config_json = excluded.body_config_json,
            auth_json = excluded.auth_json,
+           pre_request_script = excluded.pre_request_script,
            sort_order = excluded.sort_order,
            updated_at = excluded.updated_at",
         params![
@@ -215,6 +219,7 @@ pub fn save_request(
             request.body_content,
             body_config_json,
             auth_json,
+            request.pre_request_script,
             request.sort_order,
             request.updated_at,
         ],
@@ -394,6 +399,11 @@ pub fn get_history(
                     binary_file: None,
                     auth: AuthConfig::default(),
                     timeout_ms: None,
+                    verify_ssl: true,
+                    follow_redirects: true,
+                    max_redirects: 10,
+                    user_agent: None,
+                    save_history: true,
                 });
 
             let response: Option<HttpResponsePayload> =
@@ -475,4 +485,21 @@ pub fn save_export_file(
         .map_err(|e| format!("Failed to write export file: {e}"))?;
 
     Ok(target_path.to_string_lossy().into_owned())
+}
+
+/// Returns local SQLite database file path and current file size in bytes.
+#[tauri::command]
+pub fn get_storage_info(app: tauri::AppHandle) -> Result<StorageInfo, String> {
+    let app_data_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("Failed to resolve app data dir: {e}"))?;
+
+    let db_path = app_data_dir.join("tireqx.db");
+    let db_size_bytes = std::fs::metadata(&db_path).map(|m| m.len()).unwrap_or(0);
+
+    Ok(StorageInfo {
+        db_path: db_path.to_string_lossy().into_owned(),
+        db_size_bytes,
+    })
 }

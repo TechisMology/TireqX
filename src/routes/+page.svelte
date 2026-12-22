@@ -5,16 +5,23 @@
   import UrlBar from '$lib/components/features/request/UrlBar.svelte';
   import ConfigArea from '$lib/components/features/request/ConfigArea.svelte';
   import SaveRequestModal from '$lib/components/features/request/SaveRequestModal.svelte';
+  import EnvironmentEditor from '$lib/components/features/environments/EnvironmentEditor.svelte';
+  import SettingsView from '$lib/components/features/settings/SettingsView.svelte';
   import ResponseArea from '$lib/components/features/response/ResponseArea.svelte';
   import ToastContainer from '$lib/components/ui/ToastContainer.svelte';
   import {
+    editingEnvironment,
+    flushPendingEnvironmentSaves,
     focusCollectionsSearch,
     initWorkspace,
     requestSaveActiveTab,
     saveModalOpen
   } from '$lib/stores/requests';
+  import { initSettings, settingsOpen } from '$lib/stores/settings';
+  import { showToast } from '$lib/stores/toast';
 
   onMount(() => {
+    initSettings();
     initWorkspace();
   });
 
@@ -29,7 +36,19 @@
 
     if (key === 's') {
       e.preventDefault();
-      if (!$saveModalOpen) {
+      if ($settingsOpen) {
+        return;
+      }
+      if ($editingEnvironment) {
+        const envName = $editingEnvironment.name;
+        void flushPendingEnvironmentSaves().then(() => {
+          showToast({
+            title: `Saved "${envName}"`,
+            variant: 'success',
+            durationMs: 2500
+          });
+        });
+      } else if (!$saveModalOpen) {
         void requestSaveActiveTab();
       }
     } else if (key === 'k') {
@@ -48,9 +67,15 @@
 
   <main class="flex-1 flex flex-col min-w-0">
     <RequestTabs />
-    <UrlBar />
-    <ConfigArea />
-    <ResponseArea />
+    {#if $settingsOpen}
+      <SettingsView />
+    {:else if $editingEnvironment}
+      <EnvironmentEditor />
+    {:else}
+      <UrlBar />
+      <ConfigArea />
+      <ResponseArea />
+    {/if}
   </main>
 </div>
 

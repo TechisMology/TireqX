@@ -165,10 +165,24 @@ function toPostmanItem(req: RequestItem): Record<string, unknown> {
   const body = toPostmanBody(req);
   if (body) requestObj.body = body;
 
-  return {
+  const item: Record<string, unknown> = {
     name: req.name,
     request: requestObj
   };
+
+  if (req.preRequestScript?.trim()) {
+    item.event = [
+      {
+        listen: 'prerequest',
+        script: {
+          type: 'text/javascript',
+          exec: req.preRequestScript.split('\n')
+        }
+      }
+    ];
+  }
+
+  return item;
 }
 
 /**

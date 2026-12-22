@@ -4,6 +4,7 @@
   import EmptyState from '$lib/components/ui/EmptyState.svelte';
   import JsonViewer from '$lib/components/ui/JsonViewer.svelte';
   import { activeTab } from '$lib/stores/requests';
+  import { appSettings } from '$lib/stores/settings';
   import { parseJsonSafe } from '$lib/utils/json';
   import {
     formatBytes,
@@ -12,12 +13,24 @@
   } from '$lib/utils/response';
 
   let activeSection = 'response';
-  let activeFormat: 'pretty' | 'raw' = 'pretty';
-  let wrapLines = false;
+  let activeFormat: 'pretty' | 'raw' = $appSettings.defaultResponseFormat;
+  let wrapLines = $appSettings.wrapResponseLines;
+  let lastDefaultFormat = $appSettings.defaultResponseFormat;
+  let lastDefaultWrap = $appSettings.wrapResponseLines;
   let copied = false;
   let collapsedPaths: Set<string> = new Set();
   let jsonViewerRef: JsonViewer | undefined;
   let lastResponseRef: unknown = null;
+
+  $: if ($appSettings.defaultResponseFormat !== lastDefaultFormat) {
+    lastDefaultFormat = $appSettings.defaultResponseFormat;
+    activeFormat = $appSettings.defaultResponseFormat;
+  }
+
+  $: if ($appSettings.wrapResponseLines !== lastDefaultWrap) {
+    lastDefaultWrap = $appSettings.wrapResponseLines;
+    wrapLines = $appSettings.wrapResponseLines;
+  }
 
   $: res = $activeTab?.response ?? null;
   $: isSending = $activeTab?.isSending ?? false;
@@ -359,10 +372,14 @@
         bind:this={jsonViewerRef}
         bind:collapsedPaths
         value={parsedJson.value}
+        fontSize={$appSettings.editorFontSize}
         {wrapLines}
       />
     {:else}
-      <div class="flex-1 overflow-auto p-3 text-[13px] leading-relaxed font-mono select-text bg-bg-surface">
+      <div
+        class="flex-1 overflow-auto p-3 leading-relaxed font-mono select-text bg-bg-surface"
+        style="font-size: {$appSettings.editorFontSize}px;"
+      >
         {#each bodyLines as line, idx}
           <div class="flex gap-4">
             <span class="w-8 shrink-0 text-right text-text-muted select-none">{idx + 1}</span>
