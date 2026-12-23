@@ -9,6 +9,7 @@
     createNewCollection,
     isSavingTab,
     saveActiveTab,
+    saveModalMode,
     saveModalOpen
   } from '$lib/stores/requests';
 
@@ -39,7 +40,11 @@
    */
   async function initializeForm(): Promise<void> {
     if (!$activeTab) return;
-    requestName = suggestRequestName($activeTab.name, $activeTab.url);
+    const baseName = suggestRequestName($activeTab.name, $activeTab.url);
+    requestName =
+      $saveModalMode === 'save-as' && $activeTab.savedRequestId
+        ? `${baseName} (Copy)`
+        : baseName;
     selectedCollectionId = $activeTab.collectionId ?? $collections[0]?.id ?? '';
     creatingCollection = $collections.length === 0;
     newCollectionName = '';
@@ -71,12 +76,16 @@
       }
     }
 
-    await saveActiveTab(requestName, targetCollectionId || undefined);
+    await saveActiveTab(requestName, targetCollectionId || undefined, $saveModalMode === 'save-as');
+    saveModalMode.set('save');
     saveModalOpen.set(false);
   }
 </script>
 
-<Modal bind:open={$saveModalOpen} title="Save Request">
+<Modal
+  bind:open={$saveModalOpen}
+  title={$saveModalMode === 'save-as' ? 'Save Request As' : 'Save Request'}
+>
   <form id="save-request-form" on:submit|preventDefault={handleConfirmSave} class="space-y-4">
     {#if $activeTab}
       <div class="flex items-center gap-2 px-3 py-2 rounded-lg bg-bg-main border border-border text-[12px]">

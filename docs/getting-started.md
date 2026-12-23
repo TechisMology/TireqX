@@ -33,7 +33,7 @@ Pastikan perangkat Anda telah terpasang:
 Clone repositori lalu pasang dependensi frontend:
 
 ```bash
-git clone <url-repositori-tireqx>
+git clone https://github.com/TechisMology/TireqX.git
 cd TireqX
 bun install
 ```
@@ -66,6 +66,21 @@ bun run dev
 | `bun run build` | Membangun bundle statis frontend ke folder `build/`. |
 | `cargo test --manifest-path src-tauri/Cargo.toml` | Menjalankan unit test Rust (inisialisasi & migrasi SQLite). |
 | `bun run tauri build` | Membangun installer / binary desktop produksi (`.deb`, `.AppImage`, `.dmg`, `.msi`, dll.). |
+| `bun run build:arch` | Membangun paket native Arch Linux (`.pkg.tar.zst`) menggunakan `packaging/arch/PKGBUILD`. |
+| `bun run release:checksums` | Menghasilkan `SHA256SUMS.txt` untuk seluruh artefak rilis hasil build lokal. |
+
+### Build & Install Native di Arch-based Linux (`.pkg.tar.zst`)
+Untuk distro berbasis Arch (Arch, EndeavourOS, CachyOS, Manjaro, Garuda), TireqX menyediakan `PKGBUILD` siap pakai yang langsung memasang binary `/usr/bin/tireqx`, ikon `hicolor` (`32`–`512px`), dan `tireqx.desktop` (`StartupWMClass=tireqx` agar logo tampil otomatis di KDE/GNOME Wayland):
+
+```bash
+# Hanya build file paket .pkg.tar.zst (di packaging/arch/)
+bun run build:arch
+
+# Atau langsung build & install ke sistem:
+cd packaging/arch && makepkg -si
+```
+
+> Jika membangun `.AppImage` di Arch dan menemui error `strip` dari `linuxdeploy`, jalankan dengan `NO_STRIP=true bun run tauri build --bundles appimage`.
 
 ---
 

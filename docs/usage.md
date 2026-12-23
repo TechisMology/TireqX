@@ -12,10 +12,12 @@ Panduan langkah demi langkah untuk memanfaatkan seluruh fitur di dalam TireqX.
 3. Tekan tombol **Send** atau tekan **`Enter`** saat kursor berada di URL bar.
 4. Untuk membuka tab baru, klik tombol **`+`** di bar tab atas atau tombol **`+`** utama di sidebar rail kiri.
 
-### Menyimpan Request (`Ctrl+S` / `Cmd+S`)
+### Menyimpan & Aksi Request (`Ctrl+S` / `Cmd+S`)
 - Tekan **`Ctrl+S`** (atau **`Cmd+S`** di macOS) atau klik tombol **Save** di bar konfigurasi.
 - Jika request masih baru (*Untitled*), akan muncul modal **Save Request** untuk memberi nama dan memilih Collection tujuan (atau langsung membuat collection baru).
 - Jika request sudah tersimpan di collection, `Ctrl+S` langsung memperbarui data di SQLite tanpa membuka modal.
+- Klik ikon **`...`** di sebelah tombol **Save** untuk aksi request tambahan: **Save As...**, **Copy as cURL**, **Copy Resolved URL**, **Clear Response**, **Reset Request**, dan **Delete from Collection**.
+- Klik ikon **`...`** di sebelah dropdown **Environment** (pojok kanan atas) untuk aksi manajemen tab & workspace: **New Request Tab**, **Duplicate Active Tab**, **Close Other Tabs**, **Close Saved Tabs**, **Close All Tabs**, **Manage Environments**, dan **App Settings**.
 
 ---
 
@@ -47,8 +49,13 @@ Pilih skema autentikasi pada tab **Authorization**:
 
 > Semua kolom token, password, dan API key mendukung toggle visibilitas (ikon mata) serta placeholder `{{variable}}`.
 
-### Pre-request Script
-Jalankan kode JavaScript sebelum request dikirim (misal generate timestamp, UUID, signature, atau mengisi variabel environment). Lihat panduan lengkap di [Panduan Scripting (`tq` & `pm`)](./scripting.md).
+### Pre-request Script & Tests
+- **Pre-request Script:** Jalankan kode JavaScript sebelum request dikirim (misal generate timestamp, UUID, signature, atau mengisi variabel environment).
+- **Tests:** Jalankan assertion otomatis (`tq.test`, `tq.expect`, `tq.response`) setelah response diterima atau uji ulang lewat tombol **Run Tests**.
+- Kedua editor mendukung autocomplete JavaScript bawaan (**`Ctrl + Space`**). Lihat referensi lengkap di [Panduan Scripting (`tq` & `pm`)](./scripting.md).
+
+### Settings (Per-request Overrides)
+Tab **Settings** di dalam konfigurasi request memungkinkan override **Request Timeout**, **SSL Certificate Verification**, **Follow Redirects**, **Max Redirects**, **User-Agent**, dan **Save to History** khusus untuk request tersebut tanpa mengubah pengaturan global (default-nya *Inherit* dari App Settings).
 
 ---
 
@@ -96,6 +103,7 @@ Panel bawah menampilkan hasil eksekusi request:
 - **Tab Headers:** Menampilkan seluruh response headers beserta badge jumlahnya.
 - **Tab Cookies:** Otomatis mem-parsing seluruh header `Set-Cookie` ke dalam tabel (`Name`, `Value`, `Domain`, `Path`, `Expires`, dan badge `HttpOnly`/`Secure`/`SameSite`).
 - **Tab Timeline:** Menampilkan grafik batang waktu **Server Wait (TTFB)** vs **Content Download**, `Final URL`, serta rincian `Body Size`, `Headers Size`, dan `Total Response Size`.
+- **Tab Test Results:** Menampilkan ringkasan `passed/failed`, status `PASS`/`FAIL` tiap assertion, detail pesan kegagalan, durasi eksekusi, serta console output dari tab **Tests**.
 
 ---
 
@@ -118,5 +126,6 @@ Klik ikon gerigi (**Settings**) di sidebar kiri untuk membuka kategori pengatura
 | `Enter` | Kirim request aktif | URL Bar |
 | `{{` | Buka autocomplete variabel environment | Input Request |
 | `↑` / `↓` + `Enter` / `Tab` | Navigasi & pilih suggestion variabel | Autocomplete |
-| `Tab` | Sisipkan 2 spasi indentasi | Pre-request Script |
+| `Ctrl + Space` | Buka JavaScript IntelliSense suggestions | Pre-request & Tests |
+| `Tab` | Sisipkan 2 spasi indentasi / pilih suggestion | Pre-request & Tests |
 | `Esc` | Tutup modal, menu konteks, atau bersihkan pencarian | Global |

@@ -12,6 +12,7 @@
     historyItems
   } from '$lib/stores/requests';
   import {
+    APP_VERSION,
     activeSettingsSection,
     appSettings,
     resetSettings,
@@ -375,7 +376,7 @@
                 type="text"
                 value={$appSettings.userAgent}
                 on:input={(e) => updateSettings({ userAgent: e.currentTarget.value })}
-                placeholder="TireqX/0.1.0"
+                placeholder={`TireqX/${APP_VERSION}`}
                 class="input-base w-full font-mono text-[12px]"
               />
             </div>

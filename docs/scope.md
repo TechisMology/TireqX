@@ -32,7 +32,9 @@ Dokumen ini menjelaskan batasan ruang lingkup (**scope**) TireqX pada versi `0.1
   - `raw` (`text/plain`, `application/xml`, `text/html`, `application/javascript`)
   - `binary` (upload file biner dengan deteksi MIME & ukuran)
 - **Authorization:** `No Auth`, `Bearer Token`, `Basic Auth`, dan `API Key` (penempatan `Header` atau `Query Params`) dengan toggle show/hide rahasia.
-- **Pre-request Script:** Eksekusi JavaScript (`async/await`) dengan API `tq.*` dan kompatibilitas `pm.*`, snippet bawaan, tombol **Run Script** mandiri, dan panel **Script Output**.
+- **Pre-request Script:** Eksekusi JavaScript (`async/await`) dengan API `tq.*` dan kompatibilitas `pm.*`, built-in JS IntelliSense (`Ctrl+Space`), snippet bawaan, tombol **Run Script** mandiri, dan panel **Script Output**.
+- **Tests (Post-response Script):** Eksekusi otomatis setelah response diterima dengan API `tq.test`, `tq.expect` (Chai-style assertions), `tq.response`, `tq.env` (ekstraksi variabel/token dari response), built-in JS IntelliSense, tombol **Run Tests**, serta tab **Test Results** pada panel Response.
+- **Settings per-Request:** Override pengaturan HTTP khusus per request (`Request Timeout`, `SSL Certificate Verification`, `Follow Redirects`, `Max Redirects`, `User-Agent`, dan `Save to History`) dengan fallback *Inherit* dari global App Settings dan tombol **Reset to Defaults**.
 
 ### Collections, Environments, & History
 - **Collections:** Tambah via modal popup, inline rename, duplicate request, tambah request ke collection, hapus dengan konfirmasi modal, expand/collapse all, dan pencarian cepat (`Ctrl/Cmd+K`).
@@ -45,6 +47,7 @@ Dokumen ini menjelaskan batasan ruang lingkup (**scope**) TireqX pada versi `0.1
 - **Headers:** Tabel lengkap response headers dengan badge jumlah.
 - **Cookies:** Parser otomatis header `Set-Cookie` (`Name`, `Value`, `Domain`, `Path`, `Expires/Max-Age`, `HttpOnly`, `Secure`, `SameSite`).
 - **Timeline:** Visualisasi rasio **Server Wait (TTFB)** vs **Content Download**, total durasi, `Final URL`, serta rincian `Body Size` + `Headers Size`.
+- **Test Results:** Ringkasan hasil assertion (`PASS`/`FAIL`), detail error per assertion, durasi eksekusi, dan output console dari tab **Tests**.
 - **Settings:** Pengaturan General/Appearance, Request & HTTP (timeout, SSL verification, redirects, User-Agent, history), Shortcuts, dan Data & Storage.
 
 ---
@@ -53,8 +56,6 @@ Dokumen ini menjelaskan batasan ruang lingkup (**scope**) TireqX pada versi `0.1
 
 | Area | Status | Keterangan |
 | --- | --- | --- |
-| Tab **Tests** (Post-response Script) | Direncanakan | Menjalankan assertion & ekstraksi variabel dari response JSON setelah request selesai (`tq.test(...)`, `tq.response.json()`). |
-| Tab **Settings** per-Request | Direncanakan | Override timeout, redirect, atau SSL secara khusus pada satu request tanpa mengubah global Settings. |
 | **Cookie Jar** Otomatis | Direncanakan | Menyimpan dan mengirim ulang cookie antar-request pada domain yang sama (`reqwest` cookie store). |
 | **Folder Bersarang** di Collections | Direncanakan | Saat ini folder bersarang hasil import Postman diratakan menggunakan prefix `Folder / Request`. |
 | **Proxy & Client Certificates** | Direncanakan | Konfigurasi HTTP/HTTPS/SOCKS proxy dan mTLS client certificate. |

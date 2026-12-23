@@ -35,6 +35,23 @@
   $: res = $activeTab?.response ?? null;
   $: isSending = $activeTab?.isSending ?? false;
   $: reqError = $activeTab?.error ?? null;
+  $: testResults = $activeTab?.testResults ?? [];
+  $: testLogs = $activeTab?.testLogs ?? [];
+  $: testError = $activeTab?.testError ?? null;
+  $: passedTestsCount = testResults.filter((r) => r.passed).length;
+  $: failedTestsCount = testResults.length - passedTestsCount;
+  $: testResultsBadge =
+    testResults.length > 0
+      ? `${passedTestsCount}/${testResults.length}`
+      : testError
+        ? 'ERR'
+        : undefined;
+  $: testResultsBadgeClass =
+    testError || failedTestsCount > 0
+      ? '!bg-red-500/15 !text-red-500 font-semibold'
+      : testResults.length > 0
+        ? '!bg-[#DCFCE7] !text-[#166534] font-semibold'
+        : undefined;
   $: parsedJson = res ? parseJsonSafe(res.body) : ({ ok: false } as const);
   $: isJson = parsedJson.ok;
   $: cookies = res ? parseCookiesFromHeaders(res.headers) : [];
@@ -62,7 +79,13 @@
       label: 'Cookies',
       badge: cookies.length > 0 ? cookies.length : undefined
     },
-    { id: 'timeline', label: 'Timeline' }
+    { id: 'timeline', label: 'Timeline' },
+    {
+      id: 'tests',
+      label: 'Test Results',
+      badge: testResultsBadge,
+      badgeClass: testResultsBadgeClass
+    }
   ] as TabItem[];
 
   /**
@@ -102,6 +125,18 @@
     await navigator.clipboard.writeText(formattedBody);
     copied = true;
     setTimeout(() => (copied = false), 1500);
+  }
+  /**
+   * Formats a test console log timestamp into a concise `HH:MM:SS` string.
+   * @param {number} ts - UNIX millisecond timestamp.
+   * @returns {string} Formatted local time string.
+   */
+  function formatLogTime(ts: number): string {
+    return new Date(ts).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit'
+    });
   }
 </script>
 
@@ -316,6 +351,88 @@
         </div>
       {/if}
     </div>
+  {:else if activeSection === 'tests'}
+    {#if testResults.length === 0 && testLogs.length === 0 && !testError}
+      <EmptyState
+        icon="code"
+        message="No test results yet. Add assertions in the Tests tab and send the request."
+      />
+    {:else}
+      <div class="flex-1 overflow-auto p-3 space-y-3 bg-bg-main select-text">
+        {#if testError}
+          <p class="font-mono text-[12px] leading-relaxed text-red-500 whitespace-pre-wrap break-words">
+            {testError}
+          </p>
+        {/if}
+
+        {#if testResults.length > 0}
+          <div class="flex items-center justify-between px-1 text-[12px]">
+            <div class="flex items-center gap-3">
+              <span class="font-semibold text-text-main">
+                Assertions ({testResults.length})
+              </span>
+              <span class="font-mono text-emerald-600 font-medium">{passedTestsCount} passed</span>
+              {#if failedTestsCount > 0}
+                <span class="font-mono text-red-500 font-medium">{failedTestsCount} failed</span>
+              {/if}
+            </div>
+          </div>
+
+          <div class="kv-table-wrap divide-y divide-border">
+            {#each testResults as result}
+              <div class="px-3 py-2.5 flex items-start gap-2.5 text-[12px] kv-row">
+                <span
+                  class="shrink-0 font-mono text-[10px] font-bold px-1.5 py-0.5 rounded mt-0.5 {result.passed
+                    ? 'bg-emerald-500/15 text-emerald-600'
+                    : 'bg-red-500/15 text-red-500'}"
+                >
+                  {result.passed ? 'PASS' : 'FAIL'}
+                </span>
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="font-medium text-text-main break-words">{result.name}</span>
+                    <span class="text-[11px] font-mono text-text-muted shrink-0">
+                      {result.durationMs} ms
+                    </span>
+                  </div>
+                  {#if result.error}
+                    <div class="font-mono text-[11px] text-red-500 mt-1 break-words">
+                      {result.error}
+                    </div>
+                  {/if}
+                </div>
+              </div>
+            {/each}
+          </div>
+        {/if}
+
+        {#if testLogs.length > 0}
+          <div class="kv-table-wrap">
+            <div class="px-3 py-1.5 bg-bg-main border-b border-border text-[11px] font-semibold text-text-secondary uppercase tracking-wider">
+              Console Output
+            </div>
+            <div class="p-2.5 font-mono text-[12px] space-y-1">
+              {#each testLogs as entry}
+                <div class="flex items-start gap-2">
+                  <span class="text-[10px] text-text-muted shrink-0 pt-0.5">
+                    {formatLogTime(entry.timestamp)}
+                  </span>
+                  <span
+                    class="break-all whitespace-pre-wrap {entry.level === 'error'
+                      ? 'text-red-500'
+                      : entry.level === 'warn'
+                        ? 'text-amber-600'
+                        : 'text-text-main'}"
+                  >
+                    {entry.message}
+                  </span>
+                </div>
+              {/each}
+            </div>
+          </div>
+        {/if}
+      </div>
+    {/if}
   {:else if activeSection === 'response'}
     <!-- Response Format Toolbar -->
     <div class="flex items-center justify-between px-4 py-1.5 border-b border-border bg-bg-surface-subtle/30 shrink-0">

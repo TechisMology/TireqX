@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 
 export type BodyType =
   | 'none'
@@ -48,6 +49,15 @@ export interface BinaryFilePayload {
   fileBase64: string;
 }
 
+export interface RequestSettings {
+  timeoutMs?: number | null;
+  verifySsl?: boolean | null;
+  followRedirects?: boolean | null;
+  maxRedirects?: number | null;
+  userAgent?: string | null;
+  saveHistory?: boolean | null;
+}
+
 export interface RequestItem {
   id: string;
   collectionId: string;
@@ -64,6 +74,8 @@ export interface RequestItem {
   binaryFile: BinaryFilePayload | null;
   auth: AuthConfig;
   preRequestScript?: string;
+  testScript?: string;
+  settings?: RequestSettings;
   sortOrder: number;
   updatedAt: number;
 }
@@ -298,6 +310,95 @@ export async function saveExportFile(fileName: string, content: string): Promise
 export async function getStorageInfo(): Promise<StorageInfo | null> {
   if (!isTauri()) return null;
   return invoke<StorageInfo>('get_storage_info');
+}
+
+/**
+ * Checks whether the current runtime environment is macOS.
+ * @returns {boolean} True when running on macOS.
+ */
+export function isMacOS(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /Mac|Macintosh|MacIntel/i.test(navigator.platform || navigator.userAgent);
+}
+
+/**
+ * Updates the desktop application window title (and browser document title outside Tauri).
+ * @param {string} title - New window title text.
+ * @returns {Promise<void>}
+ */
+export async function setWindowTitle(title: string): Promise<void> {
+  if (typeof document !== 'undefined') {
+    document.title = title;
+  }
+  if (!isTauri()) return;
+  try {
+    await getCurrentWindow().setTitle(title);
+  } catch {
+    // Ignore when window handle is unavailable during shutdown/HMR
+  }
+}
+
+/**
+ * Minimizes the current Tauri desktop window.
+ * @returns {Promise<void>}
+ */
+export async function minimizeWindow(): Promise<void> {
+  if (!isTauri()) return;
+  await getCurrentWindow().minimize();
+}
+
+/**
+ * Toggles the current Tauri desktop window between maximized and normal size.
+ * @returns {Promise<void>}
+ */
+export async function toggleMaximizeWindow(): Promise<void> {
+  if (!isTauri()) return;
+  await getCurrentWindow().toggleMaximize();
+}
+
+/**
+ * Closes the current Tauri desktop window.
+ * @returns {Promise<void>}
+ */
+export async function closeWindow(): Promise<void> {
+  if (!isTauri()) return;
+  await getCurrentWindow().close();
+}
+
+/**
+ * Starts native OS window dragging from the custom frameless titlebar.
+ * @returns {Promise<void>}
+ */
+export async function startWindowDragging(): Promise<void> {
+  if (!isTauri()) return;
+  await getCurrentWindow().startDragging();
+}
+
+/**
+ * Checks whether the current Tauri desktop window is maximized.
+ * @returns {Promise<boolean>} True when the window is currently maximized.
+ */
+export async function isWindowMaximized(): Promise<boolean> {
+  if (!isTauri()) return false;
+  try {
+    return await getCurrentWindow().isMaximized();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Subscribes to native window resize events so UI controls can stay in sync with maximize state.
+ * @param {() => void} callback - Listener invoked whenever the desktop window resizes.
+ * @returns {Promise<() => void>} Unlisten cleanup callback.
+ */
+export async function onWindowResized(callback: () => void): Promise<() => void> {
+  if (!isTauri()) return () => {};
+  try {
+    return await getCurrentWindow().onResized(callback);
+  } catch {
+    return () => {};
+  }
 }
 
 /**

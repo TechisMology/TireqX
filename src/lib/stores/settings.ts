@@ -19,6 +19,9 @@ export interface AppSettings {
 
 const STORAGE_KEY = 'tireqx.settings';
 
+export const APP_VERSION: string =
+  typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.1.0';
+
 export const DEFAULT_SETTINGS: Readonly<AppSettings> = {
   theme: 'system',
   defaultResponseFormat: 'pretty',
@@ -28,7 +31,7 @@ export const DEFAULT_SETTINGS: Readonly<AppSettings> = {
   verifySsl: true,
   followRedirects: true,
   maxRedirects: 10,
-  userAgent: 'TireqX/0.1.0',
+  userAgent: `TireqX/${APP_VERSION}`,
   saveHistory: true,
   historyLimit: 50
 };

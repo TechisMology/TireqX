@@ -1,3 +1,4 @@
+use crate::crypto::{restrict_permissions, SecretCipher};
 use crate::models::KeyValueRow;
 use rusqlite::{params, Connection};
 use std::fs;
@@ -24,13 +25,15 @@ pub fn next_id(prefix: &str) -> String {
     format!("{prefix}-{}-{seq}", now_ms())
 }
 
-/// Initializes the SQLite database in `app_data_dir`, runs migrations, and seeds defaults.
+/// Initializes the SQLite database in `app_data_dir`, locks file permissions, runs migrations, and seeds defaults.
 pub fn init_db(app_data_dir: &Path) -> Result<Connection, String> {
     fs::create_dir_all(app_data_dir).map_err(|e| format!("Failed to create app data dir: {e}"))?;
+    restrict_permissions(app_data_dir, true);
 
     let db_path = app_data_dir.join("tireqx.db");
     let conn = Connection::open(&db_path)
         .map_err(|e| format!("Failed to open SQLite database at {:?}: {e}", db_path))?;
+    restrict_permissions(&db_path, false);
 
     conn.execute_batch(
         "
@@ -57,6 +60,8 @@ pub fn init_db(app_data_dir: &Path) -> Result<Connection, String> {
             body_config_json   TEXT NOT NULL DEFAULT '{}',
             auth_json          TEXT NOT NULL DEFAULT '{}',
             pre_request_script TEXT NOT NULL DEFAULT '',
+            test_script        TEXT NOT NULL DEFAULT '',
+            settings_json      TEXT NOT NULL DEFAULT '{}',
             sort_order         INTEGER NOT NULL DEFAULT 0,
             updated_at       INTEGER NOT NULL
         );
@@ -91,7 +96,65 @@ pub fn init_db(app_data_dir: &Path) -> Result<Connection, String> {
     migrate_schema(&conn)?;
     seed_initial_data(&conn)?;
 
+    // Restrict WAL/SHM sidecar files created after WAL mode activation
+    for suffix in ["-wal", "-shm"] {
+        let sidecar = app_data_dir.join(format!("tireqx.db{suffix}"));
+        if sidecar.exists() {
+            restrict_permissions(&sidecar, false);
+        }
+    }
+
     Ok(conn)
+}
+
+/// Upgrades any legacy plaintext `auth_json` and `variables_json` rows in-place to AES-256-GCM ciphertext.
+pub fn encrypt_legacy_plaintext_secrets(
+    conn: &Connection,
+    cipher: &SecretCipher,
+) -> Result<(), String> {
+    let mut req_stmt = conn
+        .prepare("SELECT id, auth_json FROM requests")
+        .map_err(|e| format!("Failed to scan requests for encryption migration: {e}"))?;
+    let req_rows: Vec<(String, String)> = req_stmt
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .map_err(|e| format!("Failed to read requests for encryption migration: {e}"))?
+        .filter_map(Result::ok)
+        .collect();
+    drop(req_stmt);
+
+    for (id, auth_json) in req_rows {
+        if !SecretCipher::is_encrypted(&auth_json) {
+            let encrypted = cipher.encrypt(&auth_json)?;
+            conn.execute(
+                "UPDATE requests SET auth_json = ?1 WHERE id = ?2",
+                params![encrypted, id],
+            )
+            .map_err(|e| format!("Failed to encrypt legacy auth_json for request {id}: {e}"))?;
+        }
+    }
+
+    let mut env_stmt = conn
+        .prepare("SELECT id, variables_json FROM environments")
+        .map_err(|e| format!("Failed to scan environments for encryption migration: {e}"))?;
+    let env_rows: Vec<(String, String)> = env_stmt
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .map_err(|e| format!("Failed to read environments for encryption migration: {e}"))?
+        .filter_map(Result::ok)
+        .collect();
+    drop(env_stmt);
+
+    for (id, vars_json) in env_rows {
+        if !SecretCipher::is_encrypted(&vars_json) {
+            let encrypted = cipher.encrypt(&vars_json)?;
+            conn.execute(
+                "UPDATE environments SET variables_json = ?1 WHERE id = ?2",
+                params![encrypted, id],
+            )
+            .map_err(|e| format!("Failed to encrypt legacy variables_json for env {id}: {e}"))?;
+        }
+    }
+
+    Ok(())
 }
 
 /// Applies incremental column migrations on existing SQLite tables.
@@ -128,6 +191,22 @@ fn migrate_schema(conn: &Connection) -> Result<(), String> {
             [],
         )
         .map_err(|e| format!("Failed to migrate requests.pre_request_script: {e}"))?;
+    }
+
+    if !columns.iter().any(|c| c == "test_script") {
+        conn.execute(
+            "ALTER TABLE requests ADD COLUMN test_script TEXT NOT NULL DEFAULT ''",
+            [],
+        )
+        .map_err(|e| format!("Failed to migrate requests.test_script: {e}"))?;
+    }
+
+    if !columns.iter().any(|c| c == "settings_json") {
+        conn.execute(
+            "ALTER TABLE requests ADD COLUMN settings_json TEXT NOT NULL DEFAULT '{}'",
+            [],
+        )
+        .map_err(|e| format!("Failed to migrate requests.settings_json: {e}"))?;
     }
 
     Ok(())
@@ -229,8 +308,8 @@ fn seed_initial_data(conn: &Connection) -> Result<(), String> {
         sample_requests
     {
         conn.execute(
-            "INSERT INTO requests (id, collection_id, name, method, url, params_json, headers_json, body_type, body_content, body_config_json, auth_json, pre_request_script, sort_order, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, '[]', ?7, ?8, '{}', '{}', '', ?9, ?10)",
+            "INSERT INTO requests (id, collection_id, name, method, url, params_json, headers_json, body_type, body_content, body_config_json, auth_json, pre_request_script, test_script, settings_json, sort_order, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, '[]', ?7, ?8, '{}', '{}', '', '', '{}', ?9, ?10)",
             params![id, col_id, name, method, url, params_json, body_type, body_content, sort_order, ts],
         )
         .map_err(|e| format!("Failed to seed request {id}: {e}"))?;
@@ -308,6 +387,8 @@ mod tests {
         assert!(cols.iter().any(|c| c == "body_config_json"));
         assert!(cols.iter().any(|c| c == "auth_json"));
         assert!(cols.iter().any(|c| c == "pre_request_script"));
+        assert!(cols.iter().any(|c| c == "test_script"));
+        assert!(cols.iter().any(|c| c == "settings_json"));
 
         drop(stmt);
         drop(conn);

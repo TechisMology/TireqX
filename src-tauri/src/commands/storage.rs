@@ -1,15 +1,19 @@
+use crate::crypto::CryptoState;
 use crate::db::{next_id, now_ms, DbState};
 use crate::models::{
     default_raw_content_type, AuthConfig, BodyConfig, CollectionWithRequests, EnvironmentItem,
     EnvironmentVar, HistoryItem, HttpRequestPayload, HttpResponsePayload, KeyValueRow, RequestItem,
-    StorageInfo,
+    RequestSettings, StorageInfo,
 };
 use rusqlite::params;
 use tauri::{Manager, State};
 
 /// Fetches all collections along with their nested requests ordered by sort order.
 #[tauri::command]
-pub fn get_collections(state: State<'_, DbState>) -> Result<Vec<CollectionWithRequests>, String> {
+pub fn get_collections(
+    state: State<'_, DbState>,
+    crypto: State<'_, CryptoState>,
+) -> Result<Vec<CollectionWithRequests>, String> {
     let conn = state.0.lock().map_err(|e| format!("DB lock error: {e}"))?;
 
     let mut col_stmt = conn
@@ -32,7 +36,7 @@ pub fn get_collections(state: State<'_, DbState>) -> Result<Vec<CollectionWithRe
 
     let mut req_stmt = conn
         .prepare(
-            "SELECT id, collection_id, name, method, url, params_json, headers_json, body_type, body_content, body_config_json, auth_json, pre_request_script, sort_order, updated_at
+            "SELECT id, collection_id, name, method, url, params_json, headers_json, body_type, body_content, body_config_json, auth_json, pre_request_script, test_script, settings_json, sort_order, updated_at
              FROM requests ORDER BY sort_order ASC, updated_at ASC",
         )
         .map_err(|e| format!("Failed to prepare requests query: {e}"))?;
@@ -44,12 +48,20 @@ pub fn get_collections(state: State<'_, DbState>) -> Result<Vec<CollectionWithRe
             let body_config_json: String = row.get(9)?;
             let auth_json: String = row.get(10)?;
             let pre_request_script: String = row.get(11)?;
+            let test_script: String = row.get(12)?;
+            let settings_json: String = row.get(13)?;
 
             let params: Vec<KeyValueRow> = serde_json::from_str(&params_json).unwrap_or_default();
             let headers: Vec<KeyValueRow> = serde_json::from_str(&headers_json).unwrap_or_default();
             let body_config: BodyConfig =
                 serde_json::from_str(&body_config_json).unwrap_or_default();
-            let auth: AuthConfig = serde_json::from_str(&auth_json).unwrap_or_default();
+            let decrypted_auth = crypto
+                .0
+                .decrypt_if_needed(&auth_json)
+                .unwrap_or_else(|_| "{}".to_string());
+            let auth: AuthConfig = serde_json::from_str(&decrypted_auth).unwrap_or_default();
+            let settings: RequestSettings =
+                serde_json::from_str(&settings_json).unwrap_or_default();
 
             Ok(RequestItem {
                 id: row.get(0)?,
@@ -67,8 +79,10 @@ pub fn get_collections(state: State<'_, DbState>) -> Result<Vec<CollectionWithRe
                 binary_file: body_config.binary_file,
                 auth,
                 pre_request_script,
-                sort_order: row.get(12)?,
-                updated_at: row.get(13)?,
+                test_script,
+                settings,
+                sort_order: row.get(14)?,
+                updated_at: row.get(15)?,
             })
         })
         .map_err(|e| format!("Failed to query requests: {e}"))?
@@ -157,10 +171,11 @@ pub fn delete_collection(state: State<'_, DbState>, id: String) -> Result<(), St
     Ok(())
 }
 
-/// Inserts or updates a saved request including params, headers, body, and auth config.
+/// Inserts or updates a saved request including params, headers, body, and encrypted auth config.
 #[tauri::command]
 pub fn save_request(
     state: State<'_, DbState>,
+    crypto: State<'_, CryptoState>,
     mut request: RequestItem,
 ) -> Result<RequestItem, String> {
     let conn = state.0.lock().map_err(|e| format!("DB lock error: {e}"))?;
@@ -187,12 +202,15 @@ pub fn save_request(
     };
     let body_config_json = serde_json::to_string(&body_config)
         .map_err(|e| format!("Failed to serialize body config: {e}"))?;
-    let auth_json = serde_json::to_string(&request.auth)
+    let auth_json_plain = serde_json::to_string(&request.auth)
         .map_err(|e| format!("Failed to serialize auth config: {e}"))?;
+    let auth_json = crypto.0.encrypt(&auth_json_plain)?;
+    let settings_json = serde_json::to_string(&request.settings)
+        .map_err(|e| format!("Failed to serialize request settings: {e}"))?;
 
     conn.execute(
-        "INSERT INTO requests (id, collection_id, name, method, url, params_json, headers_json, body_type, body_content, body_config_json, auth_json, pre_request_script, sort_order, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+        "INSERT INTO requests (id, collection_id, name, method, url, params_json, headers_json, body_type, body_content, body_config_json, auth_json, pre_request_script, test_script, settings_json, sort_order, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
          ON CONFLICT(id) DO UPDATE SET
            collection_id = excluded.collection_id,
            name = excluded.name,
@@ -205,6 +223,8 @@ pub fn save_request(
            body_config_json = excluded.body_config_json,
            auth_json = excluded.auth_json,
            pre_request_script = excluded.pre_request_script,
+           test_script = excluded.test_script,
+           settings_json = excluded.settings_json,
            sort_order = excluded.sort_order,
            updated_at = excluded.updated_at",
         params![
@@ -220,6 +240,8 @@ pub fn save_request(
             body_config_json,
             auth_json,
             request.pre_request_script,
+            request.test_script,
+            settings_json,
             request.sort_order,
             request.updated_at,
         ],
@@ -260,9 +282,12 @@ pub fn delete_request(state: State<'_, DbState>, id: String) -> Result<(), Strin
     Ok(())
 }
 
-/// Fetches all configured environments from SQLite.
+/// Fetches all configured environments from SQLite and decrypts their stored variables.
 #[tauri::command]
-pub fn get_environments(state: State<'_, DbState>) -> Result<Vec<EnvironmentItem>, String> {
+pub fn get_environments(
+    state: State<'_, DbState>,
+    crypto: State<'_, CryptoState>,
+) -> Result<Vec<EnvironmentItem>, String> {
     let conn = state.0.lock().map_err(|e| format!("DB lock error: {e}"))?;
 
     let mut stmt = conn
@@ -271,9 +296,13 @@ pub fn get_environments(state: State<'_, DbState>) -> Result<Vec<EnvironmentItem
 
     let rows = stmt
         .query_map([], |row| {
-            let vars_json: String = row.get(2)?;
+            let vars_json_raw: String = row.get(2)?;
+            let decrypted_vars = crypto
+                .0
+                .decrypt_if_needed(&vars_json_raw)
+                .unwrap_or_else(|_| "[]".to_string());
             let variables: Vec<EnvironmentVar> =
-                serde_json::from_str(&vars_json).unwrap_or_default();
+                serde_json::from_str(&decrypted_vars).unwrap_or_default();
             let active_int: i64 = row.get(3)?;
             Ok(EnvironmentItem {
                 id: row.get(0)?,
@@ -290,10 +319,11 @@ pub fn get_environments(state: State<'_, DbState>) -> Result<Vec<EnvironmentItem
     Ok(rows)
 }
 
-/// Inserts or updates an environment and its variable list.
+/// Inserts or updates an environment and encrypts its variable list at rest.
 #[tauri::command]
 pub fn save_environment(
     state: State<'_, DbState>,
+    crypto: State<'_, CryptoState>,
     mut env: EnvironmentItem,
 ) -> Result<EnvironmentItem, String> {
     let trimmed = env.name.trim();
@@ -308,8 +338,9 @@ pub fn save_environment(
     }
     env.updated_at = now_ms();
 
-    let vars_json = serde_json::to_string(&env.variables)
+    let vars_json_plain = serde_json::to_string(&env.variables)
         .map_err(|e| format!("Failed to serialize variables: {e}"))?;
+    let vars_json = crypto.0.encrypt(&vars_json_plain)?;
 
     if env.is_active {
         conn.execute("UPDATE environments SET is_active = 0", [])

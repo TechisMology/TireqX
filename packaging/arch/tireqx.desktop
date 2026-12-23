@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=TireqX
+GenericName=API Client
+Comment=Local-first desktop API client
+Exec=tireqx
+Icon=tireqx
+Terminal=false
+Categories=Development;WebDevelopment;Network;
+Keywords=api;rest;http;client;postman;curl;
+StartupWMClass=tireqx

@@ -5,23 +5,37 @@
   import Dropdown from '$lib/components/ui/Dropdown.svelte';
   import {
     requestTabs,
+    activeTab,
     activeTabId,
     activeEnvironmentId,
     activeEnvironmentName,
     editingEnvironment,
     editingEnvironmentId,
     environments,
+    sidebarDrawerOpen,
+    sidebarTab,
     addRequestTab,
+    closeAllRequestTabs,
     closeEnvironmentEditor,
+    closeOtherRequestTabs,
     closeRequestTab,
+    closeSavedRequestTabs,
     closeSettingsView,
+    duplicateActiveTab,
+    openEnvironmentEditor,
+    openSettingsView,
     selectEnvironment,
     selectRequestTab
   } from '$lib/stores/requests';
   import { settingsOpen } from '$lib/stores/settings';
+  import { showToast } from '$lib/stores/toast';
 
   let envOpen = false;
+  let moreOpen = false;
   let tabStripEl: HTMLDivElement | undefined;
+
+  $: hasOtherTabs = $requestTabs.length > 1;
+  $: hasSavedTabs = $requestTabs.some((t) => !t.isDirty);
 
   /**
    * Selects the active environment from the dropdown and closes the menu.
@@ -31,6 +45,80 @@
   async function chooseEnvironment(id: string | null): Promise<void> {
     envOpen = false;
     await selectEnvironment(id);
+  }
+
+  /**
+   * Opens a new blank request tab and closes the workspace options menu.
+   * @returns {void}
+   */
+  function handleNewTab(): void {
+    moreOpen = false;
+    addRequestTab();
+  }
+
+  /**
+   * Duplicates the active request tab into a new tab and closes the options menu.
+   * @returns {void}
+   */
+  function handleDuplicateTab(): void {
+    moreOpen = false;
+    duplicateActiveTab();
+  }
+
+  /**
+   * Closes all request tabs except the currently active one.
+   * @returns {void}
+   */
+  function handleCloseOtherTabs(): void {
+    moreOpen = false;
+    closeOtherRequestTabs();
+  }
+
+  /**
+   * Closes all request tabs that have no unsaved changes and notifies the user.
+   * @returns {void}
+   */
+  function handleCloseSavedTabs(): void {
+    moreOpen = false;
+    const closed = closeSavedRequestTabs();
+    if (closed > 0) {
+      showToast({
+        title: `Closed ${closed} saved ${closed === 1 ? 'tab' : 'tabs'}`,
+        variant: 'info',
+        durationMs: 2200
+      });
+    }
+  }
+
+  /**
+   * Closes all open request tabs in the workspace.
+   * @returns {void}
+   */
+  function handleCloseAllTabs(): void {
+    moreOpen = false;
+    closeAllRequestTabs();
+  }
+
+  /**
+   * Opens the Environments sidebar panel and focuses the active environment editor if one is selected.
+   * @returns {void}
+   */
+  function handleManageEnvironments(): void {
+    moreOpen = false;
+    sidebarTab.set('environments');
+    sidebarDrawerOpen.set(true);
+    if ($activeEnvironmentId) {
+      openEnvironmentEditor($activeEnvironmentId);
+    }
+  }
+
+  /**
+   * Opens the global App Settings workspace view and closes the options menu.
+   * @returns {void}
+   */
+  function handleOpenSettings(): void {
+    moreOpen = false;
+    openSettingsView();
   }
 
   /**
@@ -164,6 +252,92 @@
       {/each}
     </Dropdown>
 
-    <IconButton icon="more" title="More Options" />
+    <Dropdown bind:open={moreOpen} align="right" menuClass="min-w-[196px]">
+      <svelte:fragment slot="trigger">
+        <IconButton
+          icon="more"
+          title="Workspace & Tab Options"
+          on:click={() => (moreOpen = !moreOpen)}
+        />
+      </svelte:fragment>
+
+      <button
+        type="button"
+        role="menuitem"
+        on:click={handleNewTab}
+        class="dropdown-item justify-start"
+      >
+        <Icon name="plus" size={13} className="text-text-muted shrink-0" />
+        <span>New Request Tab</span>
+      </button>
+
+      <button
+        type="button"
+        role="menuitem"
+        disabled={!$activeTab}
+        on:click={handleDuplicateTab}
+        class="dropdown-item justify-start disabled:opacity-45 disabled:cursor-not-allowed"
+      >
+        <Icon name="copy" size={13} className="text-text-muted shrink-0" />
+        <span>Duplicate Active Tab</span>
+      </button>
+
+      <div class="dropdown-divider"></div>
+
+      <button
+        type="button"
+        role="menuitem"
+        disabled={!hasOtherTabs}
+        on:click={handleCloseOtherTabs}
+        class="dropdown-item justify-start disabled:opacity-45 disabled:cursor-not-allowed"
+      >
+        <Icon name="x" size={13} className="text-text-muted shrink-0" />
+        <span>Close Other Tabs</span>
+      </button>
+
+      <button
+        type="button"
+        role="menuitem"
+        disabled={!hasSavedTabs}
+        on:click={handleCloseSavedTabs}
+        class="dropdown-item justify-start disabled:opacity-45 disabled:cursor-not-allowed"
+      >
+        <Icon name="check" size={13} className="text-text-muted shrink-0" />
+        <span>Close Saved Tabs</span>
+      </button>
+
+      <button
+        type="button"
+        role="menuitem"
+        disabled={$requestTabs.length === 0}
+        on:click={handleCloseAllTabs}
+        class="dropdown-item dropdown-item-danger justify-start disabled:opacity-45 disabled:cursor-not-allowed"
+      >
+        <Icon name="trash" size={13} className="shrink-0" />
+        <span>Close All Tabs</span>
+      </button>
+
+      <div class="dropdown-divider"></div>
+
+      <button
+        type="button"
+        role="menuitem"
+        on:click={handleManageEnvironments}
+        class="dropdown-item justify-start"
+      >
+        <Icon name="box" size={13} className="text-text-muted shrink-0" />
+        <span>Manage Environments</span>
+      </button>
+
+      <button
+        type="button"
+        role="menuitem"
+        on:click={handleOpenSettings}
+        class="dropdown-item justify-start"
+      >
+        <Icon name="settings" size={13} className="text-text-muted shrink-0" />
+        <span>App Settings</span>
+      </button>
+    </Dropdown>
   </div>
 </header>

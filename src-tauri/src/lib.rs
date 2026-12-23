@@ -1,10 +1,13 @@
 mod commands;
+mod crypto;
 mod db;
 mod models;
 
-use db::{init_db, DbState};
+use crypto::{CryptoState, SecretCipher};
+use db::{encrypt_legacy_plaintext_secrets, init_db, DbState};
 use tauri::Manager;
 
+/// Initializes the SQLite database, loads the AES-256-GCM cipher, configures the main window icon, and runs the Tauri app.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -15,8 +18,19 @@ pub fn run() {
                 .app_data_dir()
                 .map_err(|e| format!("Failed to resolve app data dir: {e}"))?;
 
+            let cipher = SecretCipher::load_or_create(&app_data_dir)?;
             let conn = init_db(&app_data_dir)?;
+            encrypt_legacy_plaintext_secrets(&conn, &cipher)?;
+
+            app.manage(CryptoState(cipher));
             app.manage(DbState(std::sync::Mutex::new(conn)));
+
+            if let (Some(window), Some(icon)) = (
+                app.get_webview_window("main"),
+                app.default_window_icon().cloned(),
+            ) {
+                let _ = window.set_icon(icon);
+            }
 
             Ok(())
         })

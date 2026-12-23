@@ -170,16 +170,27 @@ function toPostmanItem(req: RequestItem): Record<string, unknown> {
     request: requestObj
   };
 
+  const events: Array<Record<string, unknown>> = [];
   if (req.preRequestScript?.trim()) {
-    item.event = [
-      {
-        listen: 'prerequest',
-        script: {
-          type: 'text/javascript',
-          exec: req.preRequestScript.split('\n')
-        }
+    events.push({
+      listen: 'prerequest',
+      script: {
+        type: 'text/javascript',
+        exec: req.preRequestScript.split('\n')
       }
-    ];
+    });
+  }
+  if (req.testScript?.trim()) {
+    events.push({
+      listen: 'test',
+      script: {
+        type: 'text/javascript',
+        exec: req.testScript.split('\n')
+      }
+    });
+  }
+  if (events.length > 0) {
+    item.event = events;
   }
 
   return item;

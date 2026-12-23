@@ -3,6 +3,7 @@
   import Icon from '$lib/components/ui/Icon.svelte';
   import { openSettingsView } from '$lib/stores/requests';
   import {
+    APP_VERSION,
     activeSettingsSection,
     settingsOpen,
     type SettingsSectionId
@@ -75,5 +76,5 @@
 
 <div class="px-3 py-2.5 border-t border-border text-[11px] text-text-muted flex items-center justify-between">
   <span>TireqX Desktop</span>
-  <span class="font-mono">v0.1.0</span>
+  <span class="font-mono">v{APP_VERSION}</span>
 </div>

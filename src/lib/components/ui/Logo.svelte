@@ -9,10 +9,9 @@
     <img 
       src="/tireqx.png" 
       alt="TireqX" 
-      width={size} 
       height={size} 
-      class="shrink-0 object-contain rounded-md"
-      style="width: {size}px; height: {size}px;"
+      class="shrink-0 w-auto object-contain"
+      style="height: {size}px;"
     />
   {/if}
 

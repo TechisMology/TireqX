@@ -1,11 +1,17 @@
-  import type {
+import type {
   AuthConfig,
   BodyType,
   FormDataRow,
   KeyValueRow,
-  RequestItem
+  RequestItem,
+  RequestSettings
 } from '$lib/services/tauri';
-import { defaultAuthConfig, HTTP_METHODS, type HttpMethod } from '$lib/stores/requests';
+import {
+  defaultAuthConfig,
+  defaultRequestSettings,
+  HTTP_METHODS,
+  type HttpMethod
+} from '$lib/stores/requests';
 import { stripQueryFromUrl, syncParamsFromUrl } from '$lib/utils/url';
 
 export type ImportedRequestDraft = Omit<RequestItem, 'id' | 'collectionId' | 'updatedAt'>;
@@ -305,6 +311,28 @@ function fromPostmanBody(
 }
 
 /**
+ * Extracts a JavaScript source string for a specific Postman event listener (`prerequest` or `test`).
+ * @param {unknown} events - Raw Postman `item.event` array.
+ * @param {'prerequest' | 'test'} listen - Event phase to extract.
+ * @returns {string} Joined script source code, or empty string if absent.
+ */
+function extractPostmanEventScript(events: unknown, listen: 'prerequest' | 'test'): string {
+  if (!Array.isArray(events)) return '';
+  const match = events.find(
+    (ev): ev is Record<string, unknown> =>
+      ev !== null && typeof ev === 'object' && (ev as Record<string, unknown>).listen === listen
+  );
+  const scriptExec = (match?.script as { exec?: unknown } | undefined)?.exec;
+  if (Array.isArray(scriptExec)) {
+    return scriptExec.map(String).join('\n');
+  }
+  if (typeof scriptExec === 'string') {
+    return scriptExec;
+  }
+  return '';
+}
+
+/**
  * Recursively flattens Postman collection items (including nested folders) into request drafts.
  * @param {unknown[]} items - Postman `item` array.
  * @param {string} folderPrefix - Accumulated folder breadcrumb prefix.
@@ -344,19 +372,8 @@ function collectPostmanItems(
     const { url, params } = fromPostmanUrl(req.url);
     const bodyFields = fromPostmanBody(req.body, headers);
 
-    let preRequestScript = '';
-    if (Array.isArray(obj.event)) {
-      const preEvent = obj.event.find(
-        (ev): ev is Record<string, unknown> =>
-          ev !== null && typeof ev === 'object' && (ev as Record<string, unknown>).listen === 'prerequest'
-      );
-      const scriptExec = (preEvent?.script as { exec?: unknown } | undefined)?.exec;
-      if (Array.isArray(scriptExec)) {
-        preRequestScript = scriptExec.map(String).join('\n');
-      } else if (typeof scriptExec === 'string') {
-        preRequestScript = scriptExec;
-      }
-    }
+    const preRequestScript = extractPostmanEventScript(obj.event, 'prerequest');
+    const testScript = extractPostmanEventScript(obj.event, 'test');
 
     out.push({
       name: `${folderPrefix}${rawName}`,
@@ -367,6 +384,8 @@ function collectPostmanItems(
       ...bodyFields,
       auth: fromPostmanAuth(req.auth),
       preRequestScript,
+      testScript,
+      settings: defaultRequestSettings(),
       sortOrder: out.length
     });
   }
@@ -435,6 +454,12 @@ export function parseCollectionImport(rawJson: string): ImportedCollectionData {
           r.auth && typeof r.auth === 'object' ? (r.auth as Partial<AuthConfig>) : undefined
         ),
         preRequestScript: typeof r.preRequestScript === 'string' ? r.preRequestScript : '',
+        testScript: typeof r.testScript === 'string' ? r.testScript : '',
+        settings: defaultRequestSettings(
+          r.settings && typeof r.settings === 'object'
+            ? (r.settings as Partial<RequestSettings>)
+            : undefined
+        ),
         sortOrder: typeof r.sortOrder === 'number' ? r.sortOrder : idx
       }));
 

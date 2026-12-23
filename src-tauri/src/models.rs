@@ -127,6 +127,23 @@ fn default_api_key_in() -> String {
     "header".to_string()
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RequestSettings {
+    #[serde(default)]
+    pub timeout_ms: Option<u64>,
+    #[serde(default)]
+    pub verify_ssl: Option<bool>,
+    #[serde(default)]
+    pub follow_redirects: Option<bool>,
+    #[serde(default)]
+    pub max_redirects: Option<usize>,
+    #[serde(default)]
+    pub user_agent: Option<String>,
+    #[serde(default)]
+    pub save_history: Option<bool>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RequestItem {
@@ -155,6 +172,10 @@ pub struct RequestItem {
     pub auth: AuthConfig,
     #[serde(default)]
     pub pre_request_script: String,
+    #[serde(default)]
+    pub test_script: String,
+    #[serde(default)]
+    pub settings: RequestSettings,
     #[serde(default)]
     pub sort_order: i64,
     #[serde(default)]

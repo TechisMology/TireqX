@@ -2,7 +2,6 @@
   import { onMount } from 'svelte';
   import Icon from '$lib/components/ui/Icon.svelte';
   import IconButton from '$lib/components/ui/IconButton.svelte';
-  import Logo from '$lib/components/ui/Logo.svelte';
   import ResizeHandle from '$lib/components/ui/ResizeHandle.svelte';
   import CollectionsPanel from '$lib/components/features/collections/CollectionsPanel.svelte';
   import HistoryPanel from '$lib/components/features/history/HistoryPanel.svelte';
@@ -120,10 +119,6 @@
   <!-- Primary Navigation Rail -->
   <div class="nav-rail">
     <div>
-      <div class="mb-5 flex justify-center pt-1">
-        <Logo variant="icon" size={28} />
-      </div>
-
       <IconButton
         icon="plus"
         size={17}
@@ -131,7 +126,7 @@
         on:click={addRequestTab}
         title="New Request (⌘N)"
         ariaLabel="New Request"
-        className="mb-5"
+        className="mb-4"
       />
 
       <nav class="flex flex-col gap-1">

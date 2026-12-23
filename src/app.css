@@ -1,4 +1,4 @@
-@import "tailwindcss";
+    @import "tailwindcss";
 
 @theme {
   --color-primary: #6366F1;
@@ -36,8 +36,13 @@
 }
 
 @layer base {
+  html,
   body {
-    @apply font-sans bg-bg-main text-text-main text-[14px] antialiased;
+    background: transparent;
+  }
+
+  body {
+    @apply font-sans text-text-main text-[14px] antialiased overflow-hidden;
   }
 }
 
@@ -157,6 +162,14 @@
     @apply bg-primary-subtle text-text-main font-semibold;
   }
 
+  .dropdown-item-danger {
+    @apply text-red-500 hover:bg-red-500/10 hover:text-red-500;
+  }
+
+  .dropdown-divider {
+    @apply my-1 border-t border-border/70;
+  }
+
   .context-menu {
     @apply fixed z-[75] min-w-[168px] bg-bg-surface border border-border rounded-lg shadow-xl p-1 flex flex-col gap-0.5;
   }
@@ -214,6 +227,27 @@
   .hint-kind-variable { @apply bg-amber-500/15 text-amber-600; }
   .hint-kind-keyword  { @apply bg-bg-surface-subtle text-text-secondary; }
 
+  /* ── Custom Frameless Titlebar & Window Shell ── */
+  .app-shell {
+    @apply flex flex-col h-screen w-screen bg-bg-main overflow-hidden;
+  }
+
+  .app-shell-rounded {
+    @apply rounded-[10px] border border-border/90;
+  }
+
+  .titlebar {
+    @apply h-[36px] bg-bg-surface-subtle border-b border-border flex items-center justify-between select-none shrink-0 z-40;
+  }
+
+  .titlebar-win-btn {
+    @apply h-full w-10 flex items-center justify-center text-text-secondary hover:bg-bg-surface hover:text-text-main transition-colors cursor-pointer;
+  }
+
+  .titlebar-close-btn {
+    @apply h-full w-10 flex items-center justify-center text-text-secondary hover:bg-[#E81123] hover:text-white transition-colors cursor-pointer;
+  }
+
   /* ── Navigation Rail & Drawer ── */
   .nav-rail {
     @apply w-[52px] min-w-[52px] px-2 bg-bg-surface-subtle border-r border-border flex flex-col justify-between py-3.5 shrink-0;
@@ -244,7 +278,7 @@
   }
 
   .panel-header {
-    @apply p-3.5 border-b border-border/50 flex justify-between items-center;
+    @apply h-10 px-3.5 border-b border-border flex justify-between items-center shrink-0;
   }
 
   .panel-title {
@@ -324,7 +358,7 @@
 
   /* ── Tabs ── */
   .tab-bar {
-    @apply flex justify-between items-center px-3 bg-bg-surface border-b border-border select-none overflow-hidden shrink-0;
+    @apply relative z-20 flex justify-between items-center px-3 bg-bg-surface border-b border-border select-none shrink-0;
   }
 
   .tab-list {

@@ -1,0 +1,82 @@
+# Maintainer: Fikri
+# Local Arch Linux PKGBUILD for TireqX (builds from this repository root).
+# For AUR publishing, add 'bun' (or 'bun-bin') to makedepends and set source=("$pkgname-$pkgver.tar.gz::<release-url>").
+
+pkgname=tireqx
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Local-first desktop API client built with SvelteKit, Tauri v2, Rust, and SQLite"
+arch=('x86_64' 'aarch64')
+url="https://github.com/TechisMology/TireqX"
+license=('MIT')
+depends=(
+  'webkit2gtk-4.1'
+  'gtk3'
+  'libsoup3'
+  'openssl'
+  'hicolor-icon-theme'
+)
+makedepends=('cargo')
+options=('!lto')
+
+# Resolve repository root relative to packaging/arch/
+_repo_dir() {
+  cd "${startdir}/../.." && pwd
+}
+
+# Resolve Bun executable (supports system package or ~/.bun/bin/bun)
+_resolve_bun() {
+  if command -v bun >/dev/null 2>&1; then
+    command -v bun
+  elif [[ -x "${HOME}/.bun/bin/bun" ]]; then
+    printf '%s\n' "${HOME}/.bun/bin/bun"
+  else
+    printf 'ERROR: bun not found in PATH or ~/.bun/bin/bun. Install Bun first.\n' >&2
+    return 1
+  fi
+}
+
+build() {
+  local repo
+  repo="$(_repo_dir)"
+  local bun_bin
+  bun_bin="$(_resolve_bun)"
+
+  cd "${repo}"
+  "${bun_bin}" install --frozen-lockfile
+  "${bun_bin}" run build
+
+  export CARGO_TARGET_DIR="${repo}/src-tauri/target"
+  cargo build --release --manifest-path "${repo}/src-tauri/Cargo.toml"
+}
+
+package() {
+  local repo
+  repo="$(_repo_dir)"
+
+  # Binary
+  install -Dm755 "${repo}/src-tauri/target/release/tireqx" \
+    "${pkgdir}/usr/bin/tireqx"
+
+  # Desktop entry (includes StartupWMClass=tireqx for KDE/GNOME Wayland icon matching)
+  install -Dm644 "${startdir}/tireqx.desktop" \
+    "${pkgdir}/usr/share/applications/tireqx.desktop"
+
+  # App icons across standard hicolor sizes
+  install -Dm644 "${repo}/src-tauri/icons/32x32.png" \
+    "${pkgdir}/usr/share/icons/hicolor/32x32/apps/tireqx.png"
+  install -Dm644 "${repo}/src-tauri/icons/64x64.png" \
+    "${pkgdir}/usr/share/icons/hicolor/64x64/apps/tireqx.png"
+  install -Dm644 "${repo}/src-tauri/icons/128x128.png" \
+    "${pkgdir}/usr/share/icons/hicolor/128x128/apps/tireqx.png"
+  install -Dm644 "${repo}/src-tauri/icons/128x128@2x.png" \
+    "${pkgdir}/usr/share/icons/hicolor/256x256/apps/tireqx.png"
+  install -Dm644 "${repo}/src-tauri/icons/icon.png" \
+    "${pkgdir}/usr/share/icons/hicolor/512x512/apps/tireqx.png"
+
+  # Documentation
+  if [[ -f "${repo}/README.md" ]]; then
+    install -Dm644 "${repo}/README.md" \
+      "${pkgdir}/usr/share/doc/${pkgname}/README.md"
+  fi
+}

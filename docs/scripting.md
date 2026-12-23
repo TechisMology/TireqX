@@ -1,6 +1,8 @@
-# Panduan Pre-request Script (`tq` & Kompatibilitas `pm`)
+# Panduan Scripting: Pre-request & Tests (`tq` & Kompatibilitas `pm`)
 
-**Pre-request Script** adalah kode JavaScript yang dieksekusi tepat sebelum TireqX melakukan substitusi `{{variable}}` dan mengirim request HTTP.
+TireqX mendukung dua fase JavaScript scripting pada setiap request:
+1. **Pre-request Script:** dieksekusi tepat sebelum substitusi `{{variable}}` dan pengiriman HTTP request.
+2. **Tests (Post-response Script):** dieksekusi otomatis setelah HTTP response diterima untuk melakukan assertion (`tq.test`, `tq.expect`, `tq.response`) dan mengekstrak data ke environment.
 
 TireqX menggunakan **`tq`** sebagai objek API utama, dan menyediakan **`pm`** sebagai alias penuh untuk menjaga kompatibilitas dengan script dari Postman.
 
@@ -128,3 +130,51 @@ Script berikut tetap berjalan tanpa perlu dimodifikasi:
 pm.environment.set("requestTime", new Date().toISOString());
 pm.request.headers.upsert({ key: "X-Client", value: "TireqX" });
 ```
+
+---
+
+## 4. Referensi API Tab Tests (Post-response)
+
+Selain seluruh API `tq.env`, `tq.vars`, `tq.request` (read-only), dan `console`, tab **Tests** menambahkan API pengujian dan inspeksi response berikut (juga tersedia via `pm.*`):
+
+### Test Runner & Assertions (`tq.test` & `tq.expect`)
+- `tq.test(name, fn)` — mendaftarkan blok pengujian bernama (mendukung fungsi sinkron maupun `async`).
+- `tq.expect(actual)` — assertion bergaya Chai:
+  - Chain connectors: `.to`, `.be`, `.have`, `.at`, `.not`, `.deep`
+  - Methods: `.equal(v)`, `.eql(v)`, `.include(v)`, `.property(name, val?)`, `.above(n)`, `.below(n)`, `.least(n)`, `.most(n)`, `.within(min, max)`, `.lengthOf(n)`, `.a(type)` / `.an(type)`, `.match(regex)`, `.oneOf(list)`
+  - Property assertions: `.ok`, `.true`, `.false`, `.null`, `.undefined`, `.exist`, `.empty`
+
+### Response Inspector (`tq.response` / `pm.response`)
+| Properti / Method | Keterangan |
+| --- | --- |
+| `tq.response.code` | Status code HTTP (`number`, mis. `200`). |
+| `tq.response.status` | Status text HTTP (mis. `"OK"`). |
+| `tq.response.responseTime` | Total durasi response dalam milidetik (`ms`). |
+| `tq.response.sizeBytes` | Ukuran body response dalam byte. |
+| `tq.response.json()` | Parse body response sebagai JSON (di-cache per eksekusi). |
+| `tq.response.text()` | Mengembalikan body response mentah sebagai `string`. |
+| `tq.response.headers.get(key)` / `has(key)` / `all()` / `toObject()` | Membaca response headers (*case-insensitive*). |
+| `tq.response.to.have.status(code)` | Memastikan status code atau status text cocok. |
+| `tq.response.to.have.header(name, val?)` | Memastikan header response ada (dan opsional cocok nilainya). |
+| `tq.response.to.have.jsonBody(key?)` | Memastikan body berupa JSON valid (dan opsional memiliki properti `key`). |
+| `tq.response.to.be.ok` / `.success` / `.error` | Memastikan kategori status `2xx` atau `4xx/5xx`. |
+
+### Contoh Test Script
+```js
+tq.test("Status code is 200", () => {
+  tq.response.to.have.status(200);
+});
+
+tq.test("Response time is under 500ms", () => {
+  tq.expect(tq.response.responseTime).to.be.below(500);
+});
+
+tq.test("Payload contains user list and save first id", () => {
+  const data = tq.response.json();
+  tq.expect(data).to.be.an("array");
+  tq.expect(data[0]).to.have.property("id");
+  tq.env.set("firstUserId", data[0].id);
+});
+```
+
+Hasil seluruh assertion ditampilkan pada **Test Output** di bawah editor sekaligus pada tab **Test Results** di panel **Response**. Anda juga dapat mengklik **Run Tests** untuk menguji ulang script terhadap response terakhir tanpa mengirim ulang HTTP request.

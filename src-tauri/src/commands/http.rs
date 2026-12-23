@@ -11,10 +11,41 @@ use std::time::{Duration, Instant};
 use tauri::State;
 
 const MAX_HISTORY_BASE64_LEN: usize = 2 * 1024 * 1024;
+const REDACTED_PLACEHOLDER: &str = "[REDACTED]";
 
-/// Clones the payload for history storage and strips oversized base64 blobs.
+/// Checks whether a header name typically carries sensitive credentials.
+fn is_sensitive_header(name: &str) -> bool {
+    matches!(
+        name.trim().to_ascii_lowercase().as_str(),
+        "authorization"
+            | "proxy-authorization"
+            | "x-api-key"
+            | "api-key"
+            | "x-auth-token"
+            | "cookie"
+    )
+}
+
+/// Clones the payload for history storage, redacts sensitive credentials, and strips oversized base64 blobs.
 fn sanitize_payload_for_history(payload: &HttpRequestPayload) -> HttpRequestPayload {
     let mut cloned = payload.clone();
+
+    for header in &mut cloned.headers {
+        if is_sensitive_header(&header.key) && !header.value.is_empty() {
+            header.value = REDACTED_PLACEHOLDER.to_string();
+        }
+    }
+
+    if !cloned.auth.token.is_empty() {
+        cloned.auth.token = REDACTED_PLACEHOLDER.to_string();
+    }
+    if !cloned.auth.password.is_empty() {
+        cloned.auth.password = REDACTED_PLACEHOLDER.to_string();
+    }
+    if !cloned.auth.api_key_value.is_empty() {
+        cloned.auth.api_key_value = REDACTED_PLACEHOLDER.to_string();
+    }
+
     for row in &mut cloned.form_data {
         if row.file_base64.len() > MAX_HISTORY_BASE64_LEN {
             row.file_base64.clear();

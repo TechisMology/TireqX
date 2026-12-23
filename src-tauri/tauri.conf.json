@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "tireqx",
+  "productName": "TireqX",
   "version": "0.1.0",
   "identifier": "com.fikri.tireqx",
   "build": {
@@ -12,24 +12,45 @@
   "app": {
     "windows": [
       {
-        "title": "tireqx",
-        "width": 800,
-        "height": 600
+        "label": "main",
+        "title": "TireqX",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 960,
+        "minHeight": 620,
+        "center": true,
+        "resizable": true,
+        "decorations": false,
+        "transparent": true,
+        "shadow": true
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: asset: https://asset.localhost; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost; object-src 'none'; base-uri 'self'"
     }
   },
   "bundle": {
     "active": true,
     "targets": "all",
+    "category": "DeveloperTool",
+    "shortDescription": "Local-first desktop API client",
+    "longDescription": "TireqX is a fast, lightweight, local-first desktop API client built with SvelteKit, Tauri v2, Rust reqwest, and SQLite.",
     "icon": [
       "icons/32x32.png",
+      "icons/64x64.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "linux": {
+      "deb": {
+        "section": "devel",
+        "desktopTemplate": "linux/tireqx.desktop.hbs"
+      },
+      "rpm": {
+        "desktopTemplate": "linux/tireqx.desktop.hbs"
+      }
+    }
   }
 }

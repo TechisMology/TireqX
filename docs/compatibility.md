@@ -52,14 +52,14 @@ TireqX mendukung impor dan ekspor **Postman Collection v2.1** (`https://schema.g
 | Auth `bearer`, `basic`, `apikey` | Penuh | Penuh | Termasuk penempatan `apikey` (`header` / `query`). |
 | Auth `oauth2`, `digest`, `awsv4` | Belum didukung | Tidak diekspor | Akan fallback ke `No Auth` saat diimpor. |
 | Pre-request Script (`event: prerequest`) | Penuh | Penuh | Diekspor/diimpor melalui `event[].script.exec`. |
+| Test Script (`event: test`) | Penuh | Penuh | Diekspor/diimpor melalui `event[].script.exec` (`listen: "test"`). |
 | Folder Bersarang (`item[]` di dalam `item[]`) | Diratakan | Datar | Saat impor, nama folder digabung sebagai prefix (`Folder / Request`). |
-| Test Script (`event: test`) | Belum didukung | Belum didukung | Akan hadir pada implementasi tab **Tests**. |
 
 ---
 
-## 4. Kompatibilitas Pre-request Script (`tq.*` vs `pm.*`)
+## 4. Kompatibilitas Scripting (`tq.*` vs `pm.*`)
 
-API resmi TireqX adalah **`tq`**, namun objek **`pm`** disediakan sebagai alias penuh agar script yang ditulis untuk Postman dapat berjalan langsung tanpa perubahan untuk fitur berikut:
+API resmi TireqX adalah **`tq`**, namun objek **`pm`** disediakan sebagai alias penuh agar script Pre-request maupun Tests yang ditulis untuk Postman dapat berjalan langsung tanpa perubahan untuk fitur berikut:
 
 | API TireqX (`tq`) | Alias Postman (`pm`) | Status |
 | --- | --- | --- |
@@ -68,6 +68,9 @@ API resmi TireqX adalah **`tq`**, namun objek **`pm`** disediakan sebagai alias 
 | `tq.request.url` & `tq.request.method` | `pm.request.url` & `pm.request.method` | Penuh |
 | `tq.request.headers.get / has / add / upsert / remove` | `pm.request.headers.get / has / add / upsert / remove` | Penuh |
 | `tq.request.params.get / set / remove` | `pm.request.params.get / set / remove` | Penuh |
+| `tq.test(name, fn)` | `pm.test(name, fn)` | Penuh (sync & async) |
+| `tq.expect(actual)` (Chai-style assertions) | `pm.expect(actual)` | Penuh (`equal`, `eql`, `include`, `above`, `below`, `property`, `lengthOf`, `a/an`, `match`, `oneOf`, `.not`, `.deep`, dll.) |
+| `tq.response` (`code`, `status`, `responseTime`, `json()`, `text()`, `headers`, `to.have.status/header/jsonBody`, `to.be.ok`) | `pm.response` | Penuh |
 | `console.log / warn / error` | `console.log / warn / error` | Penuh |
 | `pm.sendRequest(...)` / `require('crypto-js')` | — | Belum didukung (gunakan Web `crypto.subtle` + `async/await`). |
 
@@ -75,4 +78,4 @@ API resmi TireqX adalah **`tq`**, namun objek **`pm`** disediakan sebagai alias 
 
 ## 5. Kompatibilitas Database SQLite
 
-Database lokal `tireqx.db` mendukung **migrasi skema otomatis** (`migrate_schema` di `src-tauri/src/db.rs`). Ketika aplikasi diperbarui ke versi dengan kolom baru (seperti `body_config_json`, `auth_json`, dan `pre_request_script`), TireqX otomatis menambahkan kolom melalui `ALTER TABLE` tanpa menghapus data lama.
+Database lokal `tireqx.db` mendukung **migrasi skema otomatis** (`migrate_schema` di `src-tauri/src/db.rs`). Ketika aplikasi diperbarui ke versi dengan kolom baru (seperti `body_config_json`, `auth_json`, `pre_request_script`, `test_script`, dan `settings_json`), TireqX otomatis menambahkan kolom melalui `ALTER TABLE` tanpa menghapus data lama.

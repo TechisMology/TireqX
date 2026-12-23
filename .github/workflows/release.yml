@@ -1,0 +1,180 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  verify-version:
+    name: Verify Version Consistency
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check manifests match (and match git tag if tagged)
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            bash scripts/bump-version.sh --check "${GITHUB_REF_NAME}"
+          else
+            bash scripts/bump-version.sh --check
+          fi
+
+  build-tauri:
+    name: Build (${{ matrix.label }})
+    needs: [verify-version]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Linux (deb / rpm / AppImage)
+            os: ubuntu-22.04
+            artifact: tauri-linux
+          - label: macOS (Apple Silicon)
+            os: macos-latest
+            rust_target: aarch64-apple-darwin
+            artifact: tauri-macos-arm64
+          - label: macOS (Intel)
+            os: macos-latest
+            rust_target: x86_64-apple-darwin
+            artifact: tauri-macos-x64
+          - label: Windows (x64)
+            os: windows-latest
+            artifact: tauri-windows
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux Tauri dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target || '' }}
+
+      - name: Cache Rust build artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build Tauri bundles
+        shell: bash
+        run: |
+          if [ -n "${{ matrix.rust_target }}" ]; then
+            bun run tauri build --target "${{ matrix.rust_target }}"
+          else
+            bun run tauri build
+          fi
+
+      - name: Collect release artifacts
+        shell: bash
+        run: |
+          mkdir -p collected
+          find src-tauri/target -path "*/release/bundle/*" -type f \( \
+            -name "*.deb" -o \
+            -name "*.rpm" -o \
+            -name "*.AppImage" -o \
+            -name "*.dmg" -o \
+            -name "*.exe" -o \
+            -name "*.msi" \
+          \) -exec cp {} collected/ \;
+          ls -la collected/
+
+      - name: Upload platform artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: collected/*
+
+  build-arch:
+    name: Build (Arch Linux pkg.tar.zst)
+    needs: [verify-version]
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Arch Linux build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            webkit2gtk-4.1 \
+            gtk3 \
+            libsoup3 \
+            openssl \
+            hicolor-icon-theme \
+            rust \
+            curl \
+            unzip \
+            git
+
+      - name: Build Arch package as non-root builder
+        run: |
+          useradd -m builder
+          chown -R builder:builder "${GITHUB_WORKSPACE}"
+          su - builder -c 'curl -fsSL https://bun.sh/install | bash'
+          su - builder -c "cd '${GITHUB_WORKSPACE}/packaging/arch' && PATH=\"\$HOME/.bun/bin:\$PATH\" makepkg -f --noconfirm"
+
+      - name: Upload Arch package
+        uses: actions/upload-artifact@v4
+        with:
+          name: arch-linux
+          path: packaging/arch/*.pkg.tar.zst
+
+  publish-release:
+    name: Publish Draft Release + SHA256SUMS
+    needs: [build-tauri, build-arch]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: bash scripts/checksums.sh release-assets release-assets/SHA256SUMS.txt
+
+      - name: Create Draft GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          generate_release_notes: true
+          files: release-assets/*
+
+      - name: Upload combined release bundle (for manual workflow_dispatch)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tireqx-release-bundle
+          path: release-assets/*

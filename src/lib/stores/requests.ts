@@ -26,7 +26,8 @@ import {
   type HistoryItem,
   type HttpResponsePayload,
   type KeyValueRow,
-  type RequestItem
+  type RequestItem,
+  type RequestSettings
 } from '$lib/services/tauri';
 import {
   buildUrlWithParams,
@@ -45,6 +46,11 @@ import {
   type PreRequestExecutionResult,
   type ScriptLogEntry
 } from '$lib/utils/preRequestScript';
+import {
+  executeTestScript,
+  type TestAssertionResult,
+  type TestScriptExecutionResult
+} from '$lib/utils/testScript';
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';
 export type SidebarTabId = 'collections' | 'history' | 'environments' | 'settings';
@@ -101,6 +107,11 @@ export interface WorkspaceTab {
   preRequestScript: string;
   preRequestLogs: ScriptLogEntry[];
   preRequestError: string | null;
+  testScript: string;
+  testResults: TestAssertionResult[];
+  testLogs: ScriptLogEntry[];
+  testError: string | null;
+  settings: RequestSettings;
   isDirty: boolean;
   isSending: boolean;
   response: HttpResponsePayload | null;
@@ -163,6 +174,49 @@ export function defaultAuthConfig(auth?: Partial<AuthConfig>): AuthConfig {
     apiKeyValue: auth?.apiKeyValue ?? '',
     apiKeyIn
   };
+}
+
+/**
+ * Builds a normalized per-request `RequestSettings` object where `null` means inherit global App Settings.
+ * @param {Partial<RequestSettings> | null | undefined} input - Optional partial per-request override settings.
+ * @returns {RequestSettings} Sanitized per-request settings object.
+ */
+export function defaultRequestSettings(input?: Partial<RequestSettings> | null): RequestSettings {
+  const src = input ?? {};
+  const timeoutMs =
+    typeof src.timeoutMs === 'number' && Number.isFinite(src.timeoutMs)
+      ? Math.min(600_000, Math.max(0, Math.round(src.timeoutMs)))
+      : null;
+  const maxRedirects =
+    typeof src.maxRedirects === 'number' && Number.isFinite(src.maxRedirects)
+      ? Math.min(50, Math.max(1, Math.round(src.maxRedirects)))
+      : null;
+
+  return {
+    timeoutMs,
+    verifySsl: typeof src.verifySsl === 'boolean' ? src.verifySsl : null,
+    followRedirects: typeof src.followRedirects === 'boolean' ? src.followRedirects : null,
+    maxRedirects,
+    userAgent: typeof src.userAgent === 'string' ? src.userAgent : null,
+    saveHistory: typeof src.saveHistory === 'boolean' ? src.saveHistory : null
+  };
+}
+
+/**
+ * Counts how many per-request settings currently override the global App Settings defaults.
+ * @param {RequestSettings | null | undefined} settings - Per-request settings object.
+ * @returns {number} Number of active custom override fields.
+ */
+export function countActiveRequestSettings(settings?: RequestSettings | null): number {
+  if (!settings) return 0;
+  let count = 0;
+  if (settings.timeoutMs !== null && settings.timeoutMs !== undefined) count++;
+  if (settings.verifySsl !== null && settings.verifySsl !== undefined) count++;
+  if (settings.followRedirects !== null && settings.followRedirects !== undefined) count++;
+  if (settings.maxRedirects !== null && settings.maxRedirects !== undefined) count++;
+  if (settings.userAgent !== null && settings.userAgent !== undefined) count++;
+  if (settings.saveHistory !== null && settings.saveHistory !== undefined) count++;
+  return count;
 }
 
 /**
@@ -238,6 +292,11 @@ const defaultTab: WorkspaceTab = {
   preRequestScript: '',
   preRequestLogs: [],
   preRequestError: null,
+  testScript: '',
+  testResults: [],
+  testLogs: [],
+  testError: null,
+  settings: defaultRequestSettings(),
   isDirty: false,
   isSending: false,
   response: null,
@@ -252,6 +311,7 @@ export const activeTabId = writable<string>('1');
 export const activeEnvironmentId = writable<string | null>(null);
 export const editingEnvironmentId = writable<string | null>(null);
 export const saveModalOpen = writable<boolean>(false);
+export const saveModalMode = writable<'save' | 'save-as'>('save');
 export const isSavingTab = writable<boolean>(false);
 export const lastSavedTabId = writable<string | null>(null);
 export const sidebarTab = writable<SidebarTabId>('collections');
@@ -310,6 +370,11 @@ function mapRequestToTab(req: RequestItem, idOverride?: string): WorkspaceTab {
     preRequestScript: req.preRequestScript ?? '',
     preRequestLogs: [],
     preRequestError: null,
+    testScript: req.testScript ?? '',
+    testResults: [],
+    testLogs: [],
+    testError: null,
+    settings: defaultRequestSettings(req.settings),
     isDirty: false,
     isSending: false,
     response: null,
@@ -376,6 +441,11 @@ export function openNewRequestTab(collectionId?: string | null): void {
     preRequestScript: '',
     preRequestLogs: [],
     preRequestError: null,
+    testScript: '',
+    testResults: [],
+    testLogs: [],
+    testError: null,
+    settings: defaultRequestSettings(),
     isDirty: true,
     isSending: false,
     response: null,
@@ -470,6 +540,145 @@ export function closeRequestTab(id: string) {
 }
 
 /**
+ * Duplicates the currently active request tab as a new unsaved tab and activates it.
+ * @returns {void}
+ */
+export function duplicateActiveTab(): void {
+  const tab = get(activeTab);
+  if (!tab) return;
+
+  const nextId = `tab-${Date.now()}`;
+  const copy: WorkspaceTab = {
+    ...tab,
+    id: nextId,
+    savedRequestId: null,
+    name: tab.name.endsWith(' (Copy)') ? tab.name : `${tab.name} (Copy)`,
+    params: tab.params.map((r) => ({ ...r })),
+    headers: tab.headers.map((r) => ({ ...r })),
+    formData: tab.formData.map((r) => ({ ...r })),
+    urlEncoded: tab.urlEncoded.map((r) => ({ ...r })),
+    binaryFile: tab.binaryFile ? { ...tab.binaryFile } : null,
+    auth: { ...tab.auth },
+    settings: defaultRequestSettings(tab.settings),
+    preRequestLogs: [],
+    preRequestError: null,
+    testResults: [],
+    testLogs: [],
+    testError: null,
+    isDirty: true,
+    isSending: false,
+    response: null,
+    error: null
+  };
+
+  requestTabs.update((tabs) => [...tabs, copy]);
+  settingsOpen.set(false);
+  editingEnvironmentId.set(null);
+  activeTabId.set(nextId);
+}
+
+/**
+ * Closes all request tabs except the specified tab ID (defaults to the currently active tab).
+ * @param {string} [keepId] - Optional tab ID to preserve.
+ * @returns {void}
+ */
+export function closeOtherRequestTabs(keepId?: string): void {
+  const targetId = keepId ?? get(activeTabId);
+  if (!targetId) return;
+
+  requestTabs.update((tabs) => {
+    const kept = tabs.filter((t) => t.id === targetId);
+    return kept.length > 0 ? kept : tabs.slice(0, 1);
+  });
+  activeTabId.set(targetId);
+}
+
+/**
+ * Closes all request tabs that have no unsaved modifications (`!isDirty`), updating the active tab if needed.
+ * @returns {number} Number of closed tabs.
+ */
+export function closeSavedRequestTabs(): number {
+  const currentId = get(activeTabId);
+  let closedCount = 0;
+  let nextActiveId = currentId;
+
+  requestTabs.update((tabs) => {
+    const remaining = tabs.filter((t) => t.isDirty);
+    closedCount = tabs.length - remaining.length;
+    if (!remaining.some((t) => t.id === currentId)) {
+      nextActiveId = remaining[0]?.id ?? '';
+    }
+    return remaining;
+  });
+
+  if (nextActiveId !== currentId) {
+    activeTabId.set(nextActiveId);
+  }
+  return closedCount;
+}
+
+/**
+ * Closes every open request tab and clears the active tab selection.
+ * @returns {void}
+ */
+export function closeAllRequestTabs(): void {
+  requestTabs.set([]);
+  activeTabId.set('');
+}
+
+/**
+ * Clears the response payload, error message, and test outputs on the currently active request tab.
+ * @returns {void}
+ */
+export function clearActiveResponse(): void {
+  updateActiveTab(
+    {
+      response: null,
+      error: null,
+      testResults: [],
+      testLogs: [],
+      testError: null,
+      preRequestLogs: [],
+      preRequestError: null
+    },
+    false
+  );
+}
+
+/**
+ * Resets all request inputs, scripts, settings, and response data on the currently active tab.
+ * @returns {void}
+ */
+export function resetActiveRequest(): void {
+  updateActiveTab(
+    {
+      method: 'GET',
+      url: '',
+      params: [emptyRow()],
+      headers: [emptyRow()],
+      bodyType: 'none',
+      bodyContent: '',
+      rawContentType: 'text/plain',
+      formData: [emptyFormDataRow(false)],
+      urlEncoded: [emptyRow()],
+      binaryFile: null,
+      auth: defaultAuthConfig(),
+      preRequestScript: '',
+      preRequestLogs: [],
+      preRequestError: null,
+      testScript: '',
+      testResults: [],
+      testLogs: [],
+      testError: null,
+      settings: defaultRequestSettings(),
+      response: null,
+      error: null
+    },
+    true
+  );
+}
+
+/**
  * Focuses an already-open tab for a saved request or opens it in a new tab.
  * @param {RequestItem} req - Collection request item to open.
  * @returns {void}
@@ -527,6 +736,11 @@ export function openHistoryInTab(item: HistoryItem) {
     preRequestScript: '',
     preRequestLogs: [],
     preRequestError: null,
+    testScript: '',
+    testResults: [],
+    testLogs: [],
+    testError: null,
+    settings: defaultRequestSettings(),
     isDirty: false,
     isSending: false,
     response: item.response,
@@ -618,6 +832,45 @@ export function updateActiveAuth(patch: Partial<AuthConfig>) {
         ? {
             ...t,
             auth: defaultAuthConfig({ ...t.auth, ...patch }),
+            isDirty: true
+          }
+        : t
+    )
+  );
+}
+
+/**
+ * Partially updates the active tab's per-request HTTP settings and marks the tab dirty.
+ * @param {Partial<RequestSettings>} patch - Setting overrides to merge (`null` reverts a field to inherit App Settings).
+ * @returns {void}
+ */
+export function updateActiveRequestSettings(patch: Partial<RequestSettings>): void {
+  const currentId = get(activeTabId);
+  requestTabs.update((tabs) =>
+    tabs.map((t) =>
+      t.id === currentId
+        ? {
+            ...t,
+            settings: defaultRequestSettings({ ...t.settings, ...patch }),
+            isDirty: true
+          }
+        : t
+    )
+  );
+}
+
+/**
+ * Resets all per-request setting overrides on the active tab so every option inherits global App Settings.
+ * @returns {void}
+ */
+export function resetActiveRequestSettings(): void {
+  const currentId = get(activeTabId);
+  requestTabs.update((tabs) =>
+    tabs.map((t) =>
+      t.id === currentId
+        ? {
+            ...t,
+            settings: defaultRequestSettings(),
             isDirty: true
           }
         : t
@@ -749,6 +1002,48 @@ export async function runActivePreRequestScript(): Promise<PreRequestExecutionRe
 }
 
 /**
+ * Re-executes the active tab's post-response test script against its latest captured HTTP response.
+ * @returns {Promise<TestScriptExecutionResult | null>} Test execution result, or `null` when no tab or response is available.
+ */
+export async function runActiveTestScript(): Promise<TestScriptExecutionResult | null> {
+  const tab = get(activeTab);
+  if (!tab || !tab.response) return null;
+
+  await flushPendingEnvironmentSaves();
+  const env = get(activeEnvironment);
+  const envVars = buildEnvVarMap(env);
+
+  const result = await executeTestScript({
+    script: tab.testScript,
+    response: tab.response,
+    request: {
+      method: tab.method,
+      url: stripQueryFromUrl(tab.url),
+      headers: tab.headers,
+      params: tab.params
+    },
+    envVars
+  });
+
+  await applyScriptEnvChanges(env, result.envUpdates, result.envUnsets);
+
+  requestTabs.update((tabs) =>
+    tabs.map((t) =>
+      t.id === tab.id
+        ? {
+            ...t,
+            testResults: result.results,
+            testLogs: result.logs,
+            testError: result.error
+          }
+        : t
+    )
+  );
+
+  return result;
+}
+
+/**
  * Executes the active request tab (running any Pre-request Script first), resolves environment variables, and updates response state.
  * @returns {Promise<void>}
  */
@@ -828,7 +1123,11 @@ export async function sendActiveRequest() {
 
   const tabId = tab.id;
   requestTabs.update((tabs) =>
-    tabs.map((t) => (t.id === tabId ? { ...t, isSending: true, error: null } : t))
+    tabs.map((t) =>
+      t.id === tabId
+        ? { ...t, isSending: true, error: null, testResults: [], testLogs: [], testError: null }
+        : t
+    )
   );
 
   try {
@@ -875,6 +1174,13 @@ export async function sendActiveRequest() {
     };
 
     const currentSettings = get(appSettings);
+    const reqCfg = tab.settings ?? {};
+    const effectiveTimeoutMs = reqCfg.timeoutMs ?? currentSettings.timeoutMs;
+    const effectiveVerifySsl = reqCfg.verifySsl ?? currentSettings.verifySsl;
+    const effectiveFollowRedirects = reqCfg.followRedirects ?? currentSettings.followRedirects;
+    const effectiveMaxRedirects = reqCfg.maxRedirects ?? currentSettings.maxRedirects;
+    const effectiveUserAgent = reqCfg.userAgent ?? currentSettings.userAgent;
+    const effectiveSaveHistory = reqCfg.saveHistory ?? currentSettings.saveHistory;
 
     const response = await sendHttpRequest({
       method: tab.method,
@@ -888,17 +1194,51 @@ export async function sendActiveRequest() {
       urlEncoded: resolvedUrlEncoded,
       binaryFile: tab.binaryFile,
       auth: resolvedAuth,
-      timeoutMs: currentSettings.timeoutMs,
-      verifySsl: currentSettings.verifySsl,
-      followRedirects: currentSettings.followRedirects,
-      maxRedirects: currentSettings.maxRedirects,
-      userAgent: currentSettings.userAgent,
-      saveHistory: currentSettings.saveHistory
+      timeoutMs: effectiveTimeoutMs,
+      verifySsl: effectiveVerifySsl,
+      followRedirects: effectiveFollowRedirects,
+      maxRedirects: effectiveMaxRedirects,
+      userAgent: effectiveUserAgent,
+      saveHistory: effectiveSaveHistory
     });
+
+    let testResults: TestAssertionResult[] = [];
+    let testLogs: ScriptLogEntry[] = [];
+    let testError: string | null = null;
+
+    if (tab.testScript.trim()) {
+      const latestEnv = get(activeEnvironment);
+      const testEnvVars = { ...buildEnvVarMap(latestEnv), ...vars };
+      const testOutcome = await executeTestScript({
+        script: tab.testScript,
+        response,
+        request: {
+          method: tab.method,
+          url: resolvedUrl,
+          headers: resolvedHeaders,
+          params: resolvedParams
+        },
+        envVars: testEnvVars
+      });
+      await applyScriptEnvChanges(latestEnv, testOutcome.envUpdates, testOutcome.envUnsets);
+      testResults = testOutcome.results;
+      testLogs = testOutcome.logs;
+      testError = testOutcome.error;
+    }
 
     requestTabs.update((tabs) =>
       tabs.map((t) =>
-        t.id === tabId ? { ...t, isSending: false, response, error: null } : t
+        t.id === tabId
+          ? {
+              ...t,
+              isSending: false,
+              response,
+              error: null,
+              testResults,
+              testLogs,
+              testError
+            }
+          : t
       )
     );
   } catch (err) {
@@ -920,9 +1260,14 @@ export async function sendActiveRequest() {
  * Persists the currently active request tab to SQLite and refreshes the collections tree.
  * @param {string} [customName] - Optional override for the saved request name.
  * @param {string} [customCollectionId] - Optional override for the target collection ID.
+ * @param {boolean} [saveAsNew=false] - When true, creates a new saved request record instead of overwriting `savedRequestId`.
  * @returns {Promise<void>}
  */
-export async function saveActiveTab(customName?: string, customCollectionId?: string) {
+export async function saveActiveTab(
+  customName?: string,
+  customCollectionId?: string,
+  saveAsNew = false
+) {
   const tab = get(activeTab);
   if (!tab || get(isSavingTab)) return;
 
@@ -937,7 +1282,9 @@ export async function saveActiveTab(customName?: string, customCollectionId?: st
             ? {
                 ...t,
                 collectionId: customCollectionId ?? t.collectionId,
-                savedRequestId: t.savedRequestId ?? `local-${Date.now()}`,
+                savedRequestId: saveAsNew
+                  ? `local-${Date.now()}`
+                  : (t.savedRequestId ?? `local-${Date.now()}`),
                 name: resolvedName,
                 isDirty: false
               }
@@ -963,7 +1310,7 @@ export async function saveActiveTab(customName?: string, customCollectionId?: st
     }
 
     const saved = await tauriSaveRequest({
-      id: tab.savedRequestId ?? '',
+      id: saveAsNew ? '' : (tab.savedRequestId ?? ''),
       collectionId: targetCollectionId,
       name: resolvedName,
       method: tab.method,
@@ -980,6 +1327,8 @@ export async function saveActiveTab(customName?: string, customCollectionId?: st
       binaryFile: tab.binaryFile,
       auth: tab.auth,
       preRequestScript: tab.preRequestScript,
+      testScript: tab.testScript,
+      settings: tab.settings,
       sortOrder: 0,
       updatedAt: Date.now()
     });
@@ -1027,11 +1376,23 @@ export async function requestSaveActiveTab(): Promise<void> {
   if (!tab || get(isSavingTab)) return;
 
   if (!tab.savedRequestId) {
+    saveModalMode.set('save');
     saveModalOpen.set(true);
     return;
   }
 
   await saveActiveTab();
+}
+
+/**
+ * Opens the Save Request dialog in "Save As" mode so the active request can be saved as a new copy.
+ * @returns {void}
+ */
+export function openSaveAsModal(): void {
+  const tab = get(activeTab);
+  if (!tab || get(isSavingTab)) return;
+  saveModalMode.set('save-as');
+  saveModalOpen.set(true);
 }
 
 /**

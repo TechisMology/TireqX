@@ -1,6 +1,7 @@
 import type { EnvironmentVar } from '$lib/services/tauri';
 
 export type ScriptHintKind = 'object' | 'method' | 'property' | 'variable' | 'keyword' | 'env';
+export type ScriptEditorMode = 'pre-request' | 'test';
 
 export interface ScriptHintItem {
   label: string;
@@ -241,6 +242,237 @@ const TQ_ROOT_MEMBERS: ScriptHintItem[] = [
     description: 'Postman-compatible alias for tq.vars.'
   }
 ];
+
+const TQ_TEST_MEMBERS: ScriptHintItem[] = [
+  {
+    label: 'test',
+    insertText: 'test("", () => {\n  \n});',
+    cursorOffset: 6,
+    kind: 'method',
+    detail: '(name: string, fn: () => void) => void',
+    description: 'Define a named response test assertion block.'
+  },
+  {
+    label: 'expect',
+    insertText: 'expect()',
+    cursorOffset: 7,
+    kind: 'method',
+    detail: '(actual: unknown) => Assertion',
+    description: 'Create a Chai-style chainable assertion (e.g. .to.equal, .to.be.below).'
+  },
+  {
+    label: 'response',
+    insertText: 'response',
+    kind: 'object',
+    detail: 'ResponseAPI',
+    description: 'Inspect HTTP response status, timing, headers, and JSON/text body.'
+  },
+  ...TQ_ROOT_MEMBERS
+];
+
+const RESPONSE_MEMBERS: ScriptHintItem[] = [
+  {
+    label: 'code',
+    insertText: 'code',
+    kind: 'property',
+    detail: 'number',
+    description: 'HTTP status code (e.g. 200, 201, 404).'
+  },
+  {
+    label: 'status',
+    insertText: 'status',
+    kind: 'property',
+    detail: 'string',
+    description: 'HTTP status text (e.g. "OK", "Not Found").'
+  },
+  {
+    label: 'responseTime',
+    insertText: 'responseTime',
+    kind: 'property',
+    detail: 'number',
+    description: 'Total response duration in milliseconds.'
+  },
+  {
+    label: 'sizeBytes',
+    insertText: 'sizeBytes',
+    kind: 'property',
+    detail: 'number',
+    description: 'Response body size in bytes.'
+  },
+  {
+    label: 'json',
+    insertText: 'json()',
+    kind: 'method',
+    detail: '() => unknown',
+    description: 'Parse and return the response body as JSON.'
+  },
+  {
+    label: 'text',
+    insertText: 'text()',
+    kind: 'method',
+    detail: '() => string',
+    description: 'Return the raw response body as a string.'
+  },
+  {
+    label: 'headers',
+    insertText: 'headers',
+    kind: 'object',
+    detail: 'ResponseHeaders',
+    description: 'Read response HTTP headers (get, has, all, toObject).'
+  },
+  {
+    label: 'to',
+    insertText: 'to',
+    kind: 'object',
+    detail: 'ResponseAssertions',
+    description: 'Shorthand response assertions (to.have.status, to.have.header, to.be.ok).'
+  }
+];
+
+const RESPONSE_HEADERS_METHODS: ScriptHintItem[] = [
+  {
+    label: 'get',
+    insertText: 'get("")',
+    cursorOffset: 5,
+    kind: 'method',
+    detail: '(key: string) => string | undefined',
+    description: 'Read a response header value (case-insensitive).'
+  },
+  {
+    label: 'has',
+    insertText: 'has("")',
+    cursorOffset: 5,
+    kind: 'method',
+    detail: '(key: string) => boolean',
+    description: 'Check whether a response header is present.'
+  },
+  {
+    label: 'all',
+    insertText: 'all()',
+    kind: 'method',
+    detail: '() => Array<{ key, value }>',
+    description: 'Return all response headers as an array.'
+  },
+  {
+    label: 'toObject',
+    insertText: 'toObject()',
+    kind: 'method',
+    detail: '() => Record<string, string>',
+    description: 'Return response headers as a plain key-value object.'
+  }
+];
+
+const RESPONSE_TO_MEMBERS: ScriptHintItem[] = [
+  {
+    label: 'have',
+    insertText: 'have',
+    kind: 'object',
+    detail: 'ResponseHave',
+    description: 'Assert response status, header, or JSON body.'
+  },
+  {
+    label: 'be',
+    insertText: 'be',
+    kind: 'object',
+    detail: 'ResponseBe',
+    description: 'Assert response status category (ok, success, error).'
+  }
+];
+
+const RESPONSE_TO_HAVE_METHODS: ScriptHintItem[] = [
+  {
+    label: 'status',
+    insertText: 'status(200)',
+    cursorOffset: 7,
+    kind: 'method',
+    detail: '(code: number | string) => void',
+    description: 'Assert that the response status code or text matches.'
+  },
+  {
+    label: 'header',
+    insertText: 'header("")',
+    cursorOffset: 8,
+    kind: 'method',
+    detail: '(name: string, value?: string) => void',
+    description: 'Assert that a response header exists (and optionally matches value).'
+  },
+  {
+    label: 'jsonBody',
+    insertText: 'jsonBody()',
+    cursorOffset: 9,
+    kind: 'method',
+    detail: '(key?: string) => void',
+    description: 'Assert that the response body is valid JSON (and optionally has key).'
+  }
+];
+
+const RESPONSE_TO_BE_MEMBERS: ScriptHintItem[] = [
+  {
+    label: 'ok',
+    insertText: 'ok',
+    kind: 'property',
+    detail: 'assertion',
+    description: 'Assert that HTTP status code is 2xx (200–299).'
+  },
+  {
+    label: 'success',
+    insertText: 'success',
+    kind: 'property',
+    detail: 'assertion',
+    description: 'Assert that HTTP status code is 2xx.'
+  },
+  {
+    label: 'error',
+    insertText: 'error',
+    kind: 'property',
+    detail: 'assertion',
+    description: 'Assert that HTTP status code is 4xx or 5xx.'
+  }
+];
+
+const EXPECT_CHAIN_MEMBERS: ScriptHintItem[] = [
+  { label: 'to', insertText: 'to', kind: 'property', detail: 'chain', description: 'Language chain connector.' },
+  { label: 'be', insertText: 'be', kind: 'property', detail: 'chain', description: 'Language chain connector.' },
+  { label: 'have', insertText: 'have', kind: 'property', detail: 'chain', description: 'Language chain connector.' },
+  { label: 'not', insertText: 'not', kind: 'property', detail: 'chain', description: 'Negates all assertions following in the chain.' },
+  { label: 'deep', insertText: 'deep', kind: 'property', detail: 'chain', description: 'Use deep structural equality for equal/include/property.' },
+  { label: 'equal', insertText: 'equal()', cursorOffset: 6, kind: 'method', detail: '(expected) => Assertion', description: 'Assert strict equality (or deep equality after .deep).' },
+  { label: 'eql', insertText: 'eql()', cursorOffset: 4, kind: 'method', detail: '(expected) => Assertion', description: 'Assert deep structural equality for objects or arrays.' },
+  { label: 'include', insertText: 'include()', cursorOffset: 8, kind: 'method', detail: '(value) => Assertion', description: 'Assert string, array, or object contains the given value.' },
+  { label: 'property', insertText: 'property("")', cursorOffset: 10, kind: 'method', detail: '(name, value?) => Assertion', description: 'Assert an object has a property (and optional value).' },
+  { label: 'above', insertText: 'above()', cursorOffset: 6, kind: 'method', detail: '(n: number) => Assertion', description: 'Assert number is strictly greater than n.' },
+  { label: 'below', insertText: 'below()', cursorOffset: 6, kind: 'method', detail: '(n: number) => Assertion', description: 'Assert number is strictly less than n.' },
+  { label: 'least', insertText: 'least()', cursorOffset: 6, kind: 'method', detail: '(n: number) => Assertion', description: 'Assert number is >= n.' },
+  { label: 'most', insertText: 'most()', cursorOffset: 5, kind: 'method', detail: '(n: number) => Assertion', description: 'Assert number is <= n.' },
+  { label: 'within', insertText: 'within(0, 100)', cursorOffset: 7, kind: 'method', detail: '(start, finish) => Assertion', description: 'Assert number is within an inclusive range.' },
+  { label: 'lengthOf', insertText: 'lengthOf()', cursorOffset: 9, kind: 'method', detail: '(n: number) => Assertion', description: 'Assert string or array length equals n.' },
+  { label: 'a', insertText: 'a("")', cursorOffset: 3, kind: 'method', detail: '(type: string) => Assertion', description: 'Assert runtime type (e.g. "string", "array", "object").' },
+  { label: 'an', insertText: 'an("")', cursorOffset: 4, kind: 'method', detail: '(type: string) => Assertion', description: 'Alias for .a(type) (e.g. .an("array")).' },
+  { label: 'match', insertText: 'match(//)', cursorOffset: 7, kind: 'method', detail: '(regex: RegExp) => Assertion', description: 'Assert string matches a regular expression.' },
+  { label: 'oneOf', insertText: 'oneOf([])', cursorOffset: 7, kind: 'method', detail: '(list: unknown[]) => Assertion', description: 'Assert value is contained in the given array.' },
+  { label: 'ok', insertText: 'ok', kind: 'property', detail: 'assertion', description: 'Assert value is truthy.' },
+  { label: 'true', insertText: 'true', kind: 'property', detail: 'assertion', description: 'Assert value is strictly true.' },
+  { label: 'false', insertText: 'false', kind: 'property', detail: 'assertion', description: 'Assert value is strictly false.' },
+  { label: 'null', insertText: 'null', kind: 'property', detail: 'assertion', description: 'Assert value is strictly null.' },
+  { label: 'undefined', insertText: 'undefined', kind: 'property', detail: 'assertion', description: 'Assert value is strictly undefined.' },
+  { label: 'exist', insertText: 'exist', kind: 'property', detail: 'assertion', description: 'Assert value is neither null nor undefined.' },
+  { label: 'empty', insertText: 'empty', kind: 'property', detail: 'assertion', description: 'Assert string, array, or object is empty.' }
+];
+
+const TEST_MEMBER_CATALOG: Record<string, ScriptHintItem[]> = {
+  tq: TQ_TEST_MEMBERS,
+  pm: TQ_TEST_MEMBERS,
+  'tq.response': RESPONSE_MEMBERS,
+  'pm.response': RESPONSE_MEMBERS,
+  'tq.response.headers': RESPONSE_HEADERS_METHODS,
+  'pm.response.headers': RESPONSE_HEADERS_METHODS,
+  'tq.response.to': RESPONSE_TO_MEMBERS,
+  'pm.response.to': RESPONSE_TO_MEMBERS,
+  'tq.response.to.have': RESPONSE_TO_HAVE_METHODS,
+  'pm.response.to.have': RESPONSE_TO_HAVE_METHODS,
+  'tq.response.to.be': RESPONSE_TO_BE_MEMBERS,
+  'pm.response.to.be': RESPONSE_TO_BE_MEMBERS
+};
 
 const MEMBER_CATALOG: Record<string, ScriptHintItem[]> = {
   tq: TQ_ROOT_MEMBERS,
@@ -689,19 +921,21 @@ function filterAndSortHints(items: ScriptHintItem[], query: string): ScriptHintI
 }
 
 /**
- * Computes JavaScript IntelliSense suggestions at the given cursor position in a Pre-request Script.
- * Supports dot-completion (`tq.*`, `pm.*`, `console.*`, JS globals), environment key completion, header key completion, and top-level identifiers.
+ * Computes JavaScript IntelliSense suggestions at the given cursor position in a Pre-request or Test Script.
+ * Supports dot-completion (`tq.*`, `pm.*`, `tq.response.*`, `tq.expect(...).*`, `console.*`, JS globals), environment key completion, header key completion, and top-level identifiers.
  * @param {string} script - Full script editor text.
  * @param {number} cursorPos - Current caret offset within `script`.
  * @param {EnvironmentVar[]} envVars - Variables from the currently active environment.
  * @param {boolean} [explicit=false] - Whether triggered explicitly via `Ctrl+Space`.
+ * @param {ScriptEditorMode} [mode='pre-request'] - Active script editor mode (`'pre-request'` or `'test'`).
  * @returns {ScriptHintContext | null} Completion context and candidate list, or `null` if no hint applies.
  */
 export function getScriptHints(
   script: string,
   cursorPos: number,
   envVars: EnvironmentVar[],
-  explicit = false
+  explicit = false,
+  mode: ScriptEditorMode = 'pre-request'
 ): ScriptHintContext | null {
   const beforeCursor = script.slice(0, cursorPos);
   const lastNewline = beforeCursor.lastIndexOf('\n');
@@ -735,9 +969,9 @@ export function getScriptHints(
     return null;
   }
 
-  // 2. Common HTTP header key completion inside tq.request.headers.*("...")
+  // 2. Common HTTP header key completion inside request/response header APIs
   const headerKeyMatch = lineBeforeCursor.match(
-    /(?:tq|pm)\.request\.headers\.(?:get|has|remove|add|upsert)\(\s*(?:\{\s*key\s*:\s*)?(['"])([A-Za-z0-9-]*)$/
+    /(?:tq|pm)\.(?:(?:request|response)\.headers\.(?:get|has|remove|add|upsert)|response\.to\.have\.header)\(\s*(?:\{\s*key\s*:\s*)?(['"])([A-Za-z0-9-]*)$/
   );
   if (headerKeyMatch) {
     const query = headerKeyMatch[2];
@@ -767,14 +1001,36 @@ export function getScriptHints(
     return null;
   }
 
-  // 3. Dot-chain member completion (e.g. tq., tq.env., tq.request.headers., console.)
+  // 2b. Chai-style expect(...) chain completion in test mode
+  if (mode === 'test') {
+    const expectChainMatch = lineBeforeCursor.match(
+      /(?:tq|pm)\.expect\((?:[^();]|\([^();]*\))*\)(?:\.[a-zA-Z_$][\w$]*)*\.([a-zA-Z_$][\w$]*)$/
+    );
+    if (expectChainMatch) {
+      const memberQuery = expectChainMatch[1];
+      const items = filterAndSortHints(EXPECT_CHAIN_MEMBERS, memberQuery);
+      if (items.length > 0) {
+        return {
+          start: cursorPos - memberQuery.length,
+          end: cursorPos,
+          query: memberQuery,
+          scopeTitle: 'tq.expect(...)',
+          items
+        };
+      }
+      return null;
+    }
+  }
+
+  // 3. Dot-chain member completion (e.g. tq., tq.env., tq.response., tq.request.headers., console.)
   const dotMatch = lineBeforeCursor.match(
     /([a-zA-Z_$][\w$]*(?:\.[a-zA-Z_$][\w$]*)*)\.([a-zA-Z_$][\w$]*)$/
   );
   if (dotMatch) {
     const chain = dotMatch[1];
     const memberQuery = dotMatch[2];
-    const catalogItems = MEMBER_CATALOG[chain];
+    const catalogItems =
+      (mode === 'test' ? TEST_MEMBER_CATALOG[chain] : undefined) ?? MEMBER_CATALOG[chain];
     if (!catalogItems) return null;
 
     const items = filterAndSortHints(catalogItems, memberQuery);
