@@ -63,8 +63,8 @@ bun run dev
 | Perintah | Fungsi |
 | --- | --- |
 | `bun run check` | Sinkronisasi SvelteKit dan pemeriksaan tipe TypeScript/Svelte (`svelte-check`). |
+| `bun run test` | Menjalankan seluruh unit/integration test frontend (`bun test`) dan backend Rust (`cargo test`). |
 | `bun run build` | Membangun bundle statis frontend ke folder `build/`. |
-| `cargo test --manifest-path src-tauri/Cargo.toml` | Menjalankan unit test Rust (inisialisasi & migrasi SQLite). |
 | `bun run tauri build` | Membangun installer / binary desktop produksi (`.deb`, `.AppImage`, `.dmg`, `.msi`, dll.). |
 | `bun run build:arch` | Membangun paket native Arch Linux (`.pkg.tar.zst`) menggunakan `packaging/arch/PKGBUILD`. |
 | `bun run release:checksums` | Menghasilkan `SHA256SUMS.txt` untuk seluruh artefak rilis hasil build lokal. |

@@ -14,7 +14,7 @@ const MAX_HISTORY_BASE64_LEN: usize = 2 * 1024 * 1024;
 const REDACTED_PLACEHOLDER: &str = "[REDACTED]";
 
 /// Checks whether a header name typically carries sensitive credentials.
-fn is_sensitive_header(name: &str) -> bool {
+pub fn is_sensitive_header(name: &str) -> bool {
     matches!(
         name.trim().to_ascii_lowercase().as_str(),
         "authorization"
@@ -27,7 +27,7 @@ fn is_sensitive_header(name: &str) -> bool {
 }
 
 /// Clones the payload for history storage, redacts sensitive credentials, and strips oversized base64 blobs.
-fn sanitize_payload_for_history(payload: &HttpRequestPayload) -> HttpRequestPayload {
+pub fn sanitize_payload_for_history(payload: &HttpRequestPayload) -> HttpRequestPayload {
     let mut cloned = payload.clone();
 
     for header in &mut cloned.headers {
@@ -60,14 +60,14 @@ fn sanitize_payload_for_history(payload: &HttpRequestPayload) -> HttpRequestPayl
 }
 
 /// Checks if an enabled header with the given case-insensitive name already exists.
-fn has_header(headers: &[crate::models::KeyValueRow], name: &str) -> bool {
+pub fn has_header(headers: &[crate::models::KeyValueRow], name: &str) -> bool {
     headers
         .iter()
         .any(|h| h.enabled && h.key.trim().eq_ignore_ascii_case(name))
 }
 
 /// Calculates the approximate wire size in bytes of the response HTTP headers.
-fn calculate_header_bytes(headers: &HeaderMap) -> usize {
+pub fn calculate_header_bytes(headers: &HeaderMap) -> usize {
     headers
         .iter()
         .map(|(k, v)| k.as_str().len() + 2 + v.as_bytes().len() + 2)
@@ -75,7 +75,7 @@ fn calculate_header_bytes(headers: &HeaderMap) -> usize {
 }
 
 /// Validates and normalizes the target request URL, defaulting missing schemes to `http://`.
-fn parse_and_validate_url(raw_url: &str) -> Result<reqwest::Url, String> {
+pub fn parse_and_validate_url(raw_url: &str) -> Result<reqwest::Url, String> {
     let candidate = if raw_url.contains("://") {
         raw_url.to_string()
     } else {

@@ -1,5 +1,4 @@
 use crate::crypto::{restrict_permissions, SecretCipher};
-use crate::models::KeyValueRow;
 use rusqlite::{params, Connection};
 use std::fs;
 use std::path::Path;
@@ -25,7 +24,7 @@ pub fn next_id(prefix: &str) -> String {
     format!("{prefix}-{}-{seq}", now_ms())
 }
 
-/// Initializes the SQLite database in `app_data_dir`, locks file permissions, runs migrations, and seeds defaults.
+/// Initializes the SQLite database in `app_data_dir`, locks file permissions, and runs schema migrations.
 pub fn init_db(app_data_dir: &Path) -> Result<Connection, String> {
     fs::create_dir_all(app_data_dir).map_err(|e| format!("Failed to create app data dir: {e}"))?;
     restrict_permissions(app_data_dir, true);
@@ -94,7 +93,6 @@ pub fn init_db(app_data_dir: &Path) -> Result<Connection, String> {
     .map_err(|e| format!("Failed to initialize SQLite schema: {e}"))?;
 
     migrate_schema(&conn)?;
-    seed_initial_data(&conn)?;
 
     // Restrict WAL/SHM sidecar files created after WAL mode activation
     for suffix in ["-wal", "-shm"] {
@@ -210,188 +208,4 @@ fn migrate_schema(conn: &Connection) -> Result<(), String> {
     }
 
     Ok(())
-}
-
-/// Populates initial collections and sample requests when the database is empty.
-fn seed_initial_data(conn: &Connection) -> Result<(), String> {
-    let count: i64 = conn
-        .query_row("SELECT COUNT(*) FROM collections", [], |row| row.get(0))
-        .map_err(|e| format!("Failed to count collections: {e}"))?;
-
-    if count > 0 {
-        return Ok(());
-    }
-
-    let ts = now_ms();
-
-    let collections = [
-        ("user-service", "User Service", 0),
-        ("auth-service", "Auth Service", 1),
-        ("product-service", "Product Service", 2),
-        ("others", "Others", 3),
-    ];
-
-    for (id, name, sort_order) in collections {
-        conn.execute(
-            "INSERT INTO collections (id, name, sort_order, created_at) VALUES (?1, ?2, ?3, ?4)",
-            params![id, name, sort_order, ts],
-        )
-        .map_err(|e| format!("Failed to seed collection {id}: {e}"))?;
-    }
-
-    let sample_params = serde_json::to_string(&vec![
-        KeyValueRow {
-            id: "1".into(),
-            enabled: true,
-            key: "page".into(),
-            value: "1".into(),
-            description: "Page number".into(),
-        },
-        KeyValueRow {
-            id: "2".into(),
-            enabled: true,
-            key: "limit".into(),
-            value: "10".into(),
-            description: "Items per page".into(),
-        },
-    ])
-    .unwrap_or_else(|_| "[]".to_string());
-
-    let sample_requests = [
-        (
-            "get-users",
-            "user-service",
-            "Get Users",
-            "GET",
-            "https://jsonplaceholder.typicode.com/users",
-            sample_params.as_str(),
-            "none",
-            "",
-            0,
-        ),
-        (
-            "create-user",
-            "user-service",
-            "Create User",
-            "POST",
-            "https://jsonplaceholder.typicode.com/users",
-            "[]",
-            "json",
-            "{\n  \"name\": \"John Doe\",\n  \"email\": \"john@example.com\"\n}",
-            1,
-        ),
-        (
-            "update-user",
-            "user-service",
-            "Update User",
-            "PUT",
-            "https://jsonplaceholder.typicode.com/users/1",
-            "[]",
-            "json",
-            "{\n  \"name\": \"John Updated\"\n}",
-            2,
-        ),
-        (
-            "delete-user",
-            "user-service",
-            "Delete User",
-            "DELETE",
-            "https://jsonplaceholder.typicode.com/users/1",
-            "[]",
-            "none",
-            "",
-            3,
-        ),
-    ];
-
-    for (id, col_id, name, method, url, params_json, body_type, body_content, sort_order) in
-        sample_requests
-    {
-        conn.execute(
-            "INSERT INTO requests (id, collection_id, name, method, url, params_json, headers_json, body_type, body_content, body_config_json, auth_json, pre_request_script, test_script, settings_json, sort_order, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, '[]', ?7, ?8, '{}', '{}', '', '', '{}', ?9, ?10)",
-            params![id, col_id, name, method, url, params_json, body_type, body_content, sort_order, ts],
-        )
-        .map_err(|e| format!("Failed to seed request {id}: {e}"))?;
-    }
-
-    Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::env;
-
-    #[test]
-    fn sqlite_init_and_seed_works() {
-        let dir = env::temp_dir().join(format!("tireqx-db-test-{}", now_ms()));
-        let conn = init_db(&dir).expect("init_db should succeed");
-
-        let col_count: i64 = conn
-            .query_row("SELECT COUNT(*) FROM collections", [], |r| r.get(0))
-            .unwrap();
-        let req_count: i64 = conn
-            .query_row("SELECT COUNT(*) FROM requests", [], |r| r.get(0))
-            .unwrap();
-
-        assert_eq!(col_count, 4);
-        assert_eq!(req_count, 4);
-
-        drop(conn);
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn sqlite_migrates_missing_auth_and_body_columns() {
-        let dir = env::temp_dir().join(format!("tireqx-db-mig-{}", now_ms()));
-        fs::create_dir_all(&dir).unwrap();
-        let db_path = dir.join("tireqx.db");
-
-        let legacy = Connection::open(&db_path).unwrap();
-        legacy
-            .execute_batch(
-                "
-                CREATE TABLE collections (
-                    id TEXT PRIMARY KEY,
-                    name TEXT NOT NULL,
-                    sort_order INTEGER NOT NULL DEFAULT 0,
-                    created_at INTEGER NOT NULL
-                );
-                CREATE TABLE requests (
-                    id TEXT PRIMARY KEY,
-                    collection_id TEXT NOT NULL,
-                    name TEXT NOT NULL,
-                    method TEXT NOT NULL,
-                    url TEXT NOT NULL,
-                    params_json TEXT NOT NULL DEFAULT '[]',
-                    headers_json TEXT NOT NULL DEFAULT '[]',
-                    body_type TEXT NOT NULL DEFAULT 'none',
-                    body_content TEXT NOT NULL DEFAULT '',
-                    sort_order INTEGER NOT NULL DEFAULT 0,
-                    updated_at INTEGER NOT NULL
-                );
-                ",
-            )
-            .unwrap();
-        drop(legacy);
-
-        let conn = init_db(&dir).expect("init_db should migrate legacy schema");
-        let mut stmt = conn.prepare("PRAGMA table_info(requests)").unwrap();
-        let cols: Vec<String> = stmt
-            .query_map([], |row| row.get(1))
-            .unwrap()
-            .filter_map(Result::ok)
-            .collect();
-
-        assert!(cols.iter().any(|c| c == "body_config_json"));
-        assert!(cols.iter().any(|c| c == "auth_json"));
-        assert!(cols.iter().any(|c| c == "pre_request_script"));
-        assert!(cols.iter().any(|c| c == "test_script"));
-        assert!(cols.iter().any(|c| c == "settings_json"));
-
-        drop(stmt);
-        drop(conn);
-        let _ = fs::remove_dir_all(&dir);
-    }
 }

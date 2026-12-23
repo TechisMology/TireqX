@@ -1,4 +1,4 @@
-# Maintainer: Fikri
+# Maintainer: Ach. Fikri
 # Local Arch Linux PKGBUILD for TireqX (builds from this repository root).
 # For AUR publishing, add 'bun' (or 'bun-bin') to makedepends and set source=("$pkgname-$pkgver.tar.gz::<release-url>").
 
@@ -73,6 +73,10 @@ package() {
     "${pkgdir}/usr/share/icons/hicolor/256x256/apps/tireqx.png"
   install -Dm644 "${repo}/src-tauri/icons/icon.png" \
     "${pkgdir}/usr/share/icons/hicolor/512x512/apps/tireqx.png"
+
+  # License (required for MIT packages on Arch Linux)
+  install -Dm644 "${repo}/LICENSE" \
+    "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
 
   # Documentation
   if [[ -f "${repo}/README.md" ]]; then

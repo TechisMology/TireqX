@@ -57,9 +57,7 @@
   let exportModalOpen = false;
   let importModalOpen = false;
 
-  let expandedFolders: Record<string, boolean> = {
-    'user-service': true
-  };
+  let expandedFolders: Record<string, boolean> = {};
 
   /**
    * Focuses and selects the collections search input when requested by the global shortcut.

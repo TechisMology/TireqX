@@ -1,7 +1,7 @@
-mod commands;
-mod crypto;
-mod db;
-mod models;
+pub mod commands;
+pub mod crypto;
+pub mod db;
+pub mod models;
 
 use crypto::{CryptoState, SecretCipher};
 use db::{encrypt_legacy_plaintext_secrets, init_db, DbState};

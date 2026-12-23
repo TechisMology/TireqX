@@ -133,32 +133,3 @@ impl SecretCipher {
             .map_err(|e| format!("Decrypted payload is not valid UTF-8: {e}"))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::db::now_ms;
-    use std::env;
-
-    #[test]
-    fn cipher_roundtrip_and_legacy_passthrough() {
-        let dir = env::temp_dir().join(format!("tireqx-crypto-test-{}", now_ms()));
-        let cipher = SecretCipher::load_or_create(&dir).expect("should create key");
-
-        let secret = r#"{"authType":"bearer","token":"super-secret-token"}"#;
-        let enc1 = cipher.encrypt(secret).expect("encrypt 1 should succeed");
-        let enc2 = cipher.encrypt(secret).expect("encrypt 2 should succeed");
-
-        assert!(SecretCipher::is_encrypted(&enc1));
-        assert_ne!(enc1, enc2, "each encryption should use a unique random nonce");
-
-        let reloaded = SecretCipher::load_or_create(&dir).expect("should reload persisted key");
-        assert_eq!(reloaded.decrypt_if_needed(&enc1).unwrap(), secret);
-        assert_eq!(
-            reloaded.decrypt_if_needed(r#"{"legacy":true}"#).unwrap(),
-            r#"{"legacy":true}"#
-        );
-
-        let _ = fs::remove_dir_all(&dir);
-    }
-}

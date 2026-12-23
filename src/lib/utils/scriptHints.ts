@@ -1004,10 +1004,10 @@ export function getScriptHints(
   // 2b. Chai-style expect(...) chain completion in test mode
   if (mode === 'test') {
     const expectChainMatch = lineBeforeCursor.match(
-      /(?:tq|pm)\.expect\((?:[^();]|\([^();]*\))*\)(?:\.[a-zA-Z_$][\w$]*)*\.([a-zA-Z_$][\w$]*)$/
+      /(?:tq|pm)\.expect\((?:[^();]|\([^();]*\))*\)(?:\.[a-zA-Z_$][\w$]*)*\.([a-zA-Z_$][\w$]*)?$/
     );
     if (expectChainMatch) {
-      const memberQuery = expectChainMatch[1];
+      const memberQuery = expectChainMatch[1] ?? '';
       const items = filterAndSortHints(EXPECT_CHAIN_MEMBERS, memberQuery);
       if (items.length > 0) {
         return {
@@ -1024,11 +1024,11 @@ export function getScriptHints(
 
   // 3. Dot-chain member completion (e.g. tq., tq.env., tq.response., tq.request.headers., console.)
   const dotMatch = lineBeforeCursor.match(
-    /([a-zA-Z_$][\w$]*(?:\.[a-zA-Z_$][\w$]*)*)\.([a-zA-Z_$][\w$]*)$/
+    /([a-zA-Z_$][\w$]*(?:\.[a-zA-Z_$][\w$]*)*)\.([a-zA-Z_$][\w$]*)?$/
   );
   if (dotMatch) {
     const chain = dotMatch[1];
-    const memberQuery = dotMatch[2];
+    const memberQuery = dotMatch[2] ?? '';
     const catalogItems =
       (mode === 'test' ? TEST_MEMBER_CATALOG[chain] : undefined) ?? MEMBER_CATALOG[chain];
     if (!catalogItems) return null;

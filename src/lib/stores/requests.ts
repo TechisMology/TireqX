@@ -268,20 +268,15 @@ function normalizeBodyType(bt: string | undefined): BodyType {
   return 'none';
 }
 
-const initialDefaultParams = ensureTrailingEmptyRow([
-  { id: '1', enabled: true, key: 'page', value: '1', description: 'Page number' },
-  { id: '2', enabled: true, key: 'limit', value: '10', description: 'Items per page' }
-]);
-
 const defaultTab: WorkspaceTab = {
-  id: '1',
-  collectionId: 'user-service',
-  savedRequestId: 'get-users',
-  name: 'Get Users',
+  id: 'tab-initial',
+  collectionId: null,
+  savedRequestId: null,
+  name: 'Untitled Request',
   method: 'GET',
-  url: buildUrlWithParams('https://jsonplaceholder.typicode.com/users', initialDefaultParams),
-  params: initialDefaultParams,
-  headers: ensureTrailingEmptyRow([]),
+  url: '',
+  params: [emptyRow()],
+  headers: [emptyRow()],
   bodyType: 'none',
   bodyContent: '',
   rawContentType: 'text/plain',
@@ -307,7 +302,7 @@ export const collections = writable<CollectionWithRequests[]>([]);
 export const environments = writable<EnvironmentItem[]>([]);
 export const historyItems = writable<HistoryItem[]>([]);
 export const requestTabs = writable<WorkspaceTab[]>([defaultTab]);
-export const activeTabId = writable<string>('1');
+export const activeTabId = writable<string>('tab-initial');
 export const activeEnvironmentId = writable<string | null>(null);
 export const editingEnvironmentId = writable<string | null>(null);
 export const saveModalOpen = writable<boolean>(false);

@@ -8,12 +8,18 @@ Dokumen ini menjelaskan arsitektur keseluruhan TireqX, inventaris lengkap fungsi
 
 ```text
 TireqX/
+├── LICENSE                                          # Lisensi open-source MIT (Ach. Fikri, Techthis, & Contributors)
 ├── README.md                                        # Ringkasan singkat proyek di root repo
 ├── desain.md                                        # Catatan spesifikasi & referensi desain UI awal
+├── bunfig.toml                                      # Konfigurasi Bun test preload untuk kompilasi .svelte
 ├── package.json                                     # Dependensi frontend & npm/bun scripts
 ├── svelte.config.js                                 # Konfigurasi SvelteKit static adapter
 ├── vite.config.js                                   # Konfigurasi Vite + Tailwind CSS v4 + Tauri dev server
 ├── tsconfig.json                                    # Konfigurasi TypeScript frontend
+├── .agents/
+│   └── skills/
+│       └── tireqx-testing/
+│           └── SKILL.md                             # Skill standar pengujian & konvensi kontributor
 ├── .github/
 │   └── workflows/
 │       └── release.yml                              # CI/CD build multi-OS (Linux/Arch/macOS/Win) + SHA256SUMS
@@ -32,6 +38,16 @@ TireqX/
 ├── scripts/
 │   ├── bump-version.sh                              # Sinkronisasi & validasi versi across manifests
 │   └── checksums.sh                                 # Generator SHA256SUMS.txt untuk artefak rilis
+├── tests/                                           # Suite unit test utilitas & komponen Svelte (`bun test`)
+│   ├── bun-test.d.ts                                # Deklarasi tipe `bun:test` & plugin Bun untuk svelte-check
+│   ├── setup/
+│   │   └── svelte-plugin.ts                         # Preload plugin kompilasi file `.svelte` saat `bun test`
+│   ├── components/
+│   │   └── MethodBadge.test.ts                      # Contoh unit test komponen Svelte (`svelte/server`)
+│   ├── json_response_curl.test.ts                   # Test json.ts, response.ts, dan curl.ts
+│   ├── scripts.test.ts                              # Test preRequestScript, testScript, & scriptHints
+│   ├── url.test.ts                                  # Test sinkronisasi dua arah URL ↔ Query Params
+│   └── variables.test.ts                            # Test deteksi & penyisipan autocomplete {{var}}
 ├── src/
 │   ├── app.d.ts                                     # Deklarasi tipe global compile-time (__APP_VERSION__)
 │   ├── app.html                                     # Template HTML utama SvelteKit
@@ -123,11 +139,15 @@ TireqX/
         ├── lib.rs                                   # Setup DbState & CryptoState, lalu registrasi commands
         ├── crypto.rs                                # Enkripsi AES-256-GCM (ring) & izin file 0700/0600
         ├── models.rs                                # Struct Serde (camelCase) kontrak IPC frontend ↔ Rust
-        ├── db.rs                                    # Inisialisasi SQLite, migrasi kolom/enkripsi, & seed awal
-        └── commands/
-            ├── mod.rs                               # Deklarasi submodul command `http` dan `storage`
-            ├── http.rs                              # Command `send_http_request` (reqwest, timing, history)
-            └── storage.rs                           # Command CRUD SQLite, export file, & info storage
+        ├── db.rs                                    # Inisialisasi SQLite, migrasi kolom & enkripsi (tanpa seed dummy)
+        ├── commands/
+        │   ├── mod.rs                               # Deklarasi submodul command `http` dan `storage`
+        │   ├── http.rs                              # Command `send_http_request` (reqwest, timing, history)
+        │   └── storage.rs                           # Command CRUD SQLite, export file, & info storage
+    └── tests/
+        ├── crypto_tests.rs                          # Integration tests enkripsi AES-256-GCM & anti-tamper
+        ├── db_tests.rs                              # Integration tests init kosong, migrasi kolom & enkripsi
+        └── http_tests.rs                            # Integration tests validasi URL, redaksi history, & header
 ```
 
 ---
@@ -142,6 +162,7 @@ TireqX/
 | `svelte.config.js` | Mengonfigurasi `@sveltejs/adapter-static` dengan fallback SPA untuk bundel desktop Tauri. |
 | `vite.config.js` | Mengonfigurasi plugin SvelteKit, `@tailwindcss/vite`, dan port dev server (`1420`) yang terhubung ke Tauri. |
 | `tsconfig.json` | Pengaturan compiler TypeScript yang mewarisi konfigurasi SvelteKit (`.svelte-kit/tsconfig.json`). |
+| `LICENSE` | Teks resmi **MIT License** untuk proyek open-source TireqX (juga dibundel ke `/usr/share/licenses/tireqx/LICENSE` pada paket Arch). |
 | `README.md` | Pengenalan proyek di root repositori dengan tautan cepat ke folder `docs/`. |
 | `desain.md` | Dokumen catatan referensi desain antarmuka dan tata letak awal aplikasi. |
 | `docs/README.md` | Halaman indeks utama dokumentasi dan ringkasan fitur TireqX. |
@@ -156,6 +177,10 @@ TireqX/
 | `scripts/bump-version.sh` | Script sinkronisasi (`version:bump`) & validasi (`version:check`) versi across `package.json`, `tauri.conf.json`, `Cargo.toml`, dan `PKGBUILD`. |
 | `scripts/checksums.sh` | Script Bash generator `SHA256SUMS.txt` lintas Linux/macOS untuk seluruh installer rilis (`.deb`, `.rpm`, `.AppImage`, `.pkg.tar.zst`, `.dmg`, `.exe`, `.msi`). |
 | `.github/workflows/release.yml` | Pipeline GitHub Actions otomatis untuk build multi-OS (Linux, Arch Linux, macOS, Windows), generate `SHA256SUMS.txt`, dan upload Draft GitHub Release saat push tag `v*`. |
+| `.agents/skills/tireqx-testing/SKILL.md` | Skill workspace standar pengujian (folder `tests/` & `src-tauri/tests/`, coverage per fungsi, JSDoc/Rustdoc) untuk menjaga konsistensi kontributor. |
+| `bunfig.toml` | Mengonfigurasi preload plugin `tests/setup/svelte-plugin.ts` agar `bun test` dapat langsung merender komponen `.svelte`. |
+| `tests/components/*.test.ts` | Suite unit test komponen Svelte menggunakan `render()` dari `svelte/server` (contoh awal: `MethodBadge.test.ts`). |
+| `tests/*.test.ts` | Suite unit test TypeScript (`bun:test`) untuk seluruh utilitas murni frontend (`url`, `variables`, `preRequestScript`, `testScript`, `scriptHints`, `json`, `response`, `curl`). |
 
 ### B. Entrypoint & Styling (`src/`)
 
@@ -259,10 +284,13 @@ Komponen di folder ini bersifat murni presentasi/interaksi generik tanpa keterga
 | `src-tauri/src/lib.rs` | Menginisialisasi `SecretCipher` (AES-256-GCM) & SQLite pada `app_data_dir`, migrasi enkripsi data lama, mendaftarkan `CryptoState` & `DbState`, serta mengekspos seluruh 15 Tauri invoke commands ke frontend. |
 | `src-tauri/src/crypto.rs` | Manajemen kunci 256-bit lokal (`.tireqx.key` dengan izin `0600`), enkripsi/dekripsi autentikasi AES-256-GCM (`ring`, format `enc:v1:<base64>`) untuk kolom rahasia SQLite, dan helper pembatasan izin file Unix (`0700`/`0600`). |
 | `src-tauri/src/models.rs` | Definisi seluruh struct Serde (`#[serde(rename_all = "camelCase")]`) untuk kontrak IPC: `KeyValueRow`, `FormDataRow`, `BinaryFilePayload`, `AuthConfig`, `BodyConfig`, `RequestSettings`, `RequestItem`, `CollectionWithRequests`, `EnvironmentVar`, `EnvironmentItem`, `HttpRequestPayload`, `HttpHeader`, `ResponseTiming`, `HttpResponsePayload`, `HistoryItem`, dan `StorageInfo`. |
-| `src-tauri/src/db.rs` | Inisialisasi `tireqx.db` (`WAL`, `foreign_keys = ON`), migrasi kolom otomatis (`migrate_schema`), seed data awal (`seed_initial_data`), generator ID/timestamp (`next_id`, `now_ms`), serta unit test SQLite. |
+| `src-tauri/src/db.rs` | Inisialisasi `tireqx.db` (`WAL`, `foreign_keys = ON`, izin `0700`/`0600`), migrasi kolom & enkripsi otomatis (`migrate_schema`, `encrypt_legacy_plaintext_secrets`), generator ID/timestamp (`next_id`, `now_ms`), serta unit test SQLite (dimulai kosong tanpa seed dummy). |
 | `src-tauri/src/commands/mod.rs` | Modul penghubung yang mengekspor submodule `http` dan `storage`. |
 | `src-tauri/src/commands/http.rs` | Implementasi `send_http_request`: validasi URL & hostname, konfigurasi `reqwest::Client` (SSL, timeout, redirects, User-Agent), penerapan Auth/Headers/Body (JSON, raw, urlencoded, multipart, binary), pengukuran waktu TTFB & Download, format error akar masalah, dan pencatatan history ke SQLite. |
 | `src-tauri/src/commands/storage.rs` | Implementasi seluruh command CRUD SQLite (`get_collections`, `create_collection`, `rename_collection`, `delete_collection`, `save_request`, `rename_request`, `delete_request`, `get_environments`, `save_environment`, `set_active_environment`, `delete_environment`, `get_history`, `clear_history`), `save_export_file` (ke folder `Downloads`), dan `get_storage_info`. |
+| `src-tauri/tests/crypto_tests.rs` | Suite pengujian Rust untuk enkripsi/dekripsi AES-256-GCM, keunikan nonce, kompatibilitas plaintext lama, dan penolakan ciphertext yang dimodifikasi. |
+| `src-tauri/tests/db_tests.rs` | Suite pengujian Rust untuk inisialisasi database kosong, migrasi skema kolom otomatis, dan upgrade enkripsi rahasia lama. |
+| `src-tauri/tests/http_tests.rs` | Suite pengujian Rust untuk validasi URL (`parse_and_validate_url`), redaksi rahasia history (`sanitize_payload_for_history`), dan helper header. |
 
 ---
 
