@@ -83,10 +83,17 @@ jobs:
       - name: Build Tauri bundles
         shell: bash
         run: |
+          APP_VER="$(bun -e "console.log(require('./package.json').version)")"
+          BUNDLE_ARGS=""
+          if [[ "${{ runner.os }}" == "Windows" && "${APP_VER}" == *-* && ! "${APP_VER#*-}" =~ ^[0-9]+$ ]]; then
+            echo "Detected non-numeric prerelease (${APP_VER}) on Windows: building NSIS (.exe) only (WiX MSI requires numeric-only prerelease)."
+            BUNDLE_ARGS="--bundles nsis"
+          fi
+
           if [ -n "${{ matrix.rust_target }}" ]; then
-            bun run tauri build --target "${{ matrix.rust_target }}"
+            bun run tauri build ${BUNDLE_ARGS} --target "${{ matrix.rust_target }}"
           else
-            bun run tauri build
+            bun run tauri build ${BUNDLE_ARGS}
           fi
 
       - name: Collect release artifacts
@@ -169,6 +176,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           draft: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true
           files: release-assets/*
 
