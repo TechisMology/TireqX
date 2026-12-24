@@ -12,6 +12,50 @@
   <em>Fast native HTTP runner (<code>reqwest</code>), local encrypted SQLite storage (<code>rusqlite</code>), Postman v2.1 &amp; <code>pm.*</code> compatibility — no cloud account required.</em>
 </p>
 
+<p align="center">
+  <a href="https://github.com/TechisMology/TireqX/releases">
+    <img src="https://img.shields.io/github/v/release/TechisMology/TireqX?include_prereleases&style=flat-square&color=6366F1&label=Release" alt="Latest Release" />
+  </a>
+  <a href="https://github.com/TechisMology/TireqX/releases">
+    <img src="https://img.shields.io/github/downloads/TechisMology/TireqX/total?style=flat-square&color=16A34A&label=Downloads" alt="Total Downloads" />
+  </a>
+  <a href="./LICENSE">
+    <img src="https://img.shields.io/github/license/TechisMology/TireqX?style=flat-square&color=0F172A&label=License" alt="MIT License" />
+  </a>
+  <img src="https://img.shields.io/badge/Platform-Linux%20%7C%20Arch%20%7C%20macOS%20%7C%20Windows-475569?style=flat-square" alt="Supported Platforms" />
+</p>
+
+<p align="center">
+  <a href="https://github.com/TechisMology/TireqX/releases"><strong>Download Latest Release</strong></a>
+  &nbsp;·&nbsp;
+  <a href="./docs/README.md">Documentation</a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/TechisMology/TireqX/issues">Report Bug</a>
+</p>
+
+---
+
+## Download
+
+Unduh installer terbaru sesuai sistem operasi Anda melalui halaman **[GitHub Releases](https://github.com/TechisMology/TireqX/releases)**:
+
+| Platform | Format Paket | Cara Install Singkat |
+| --- | --- | --- |
+| **Linux (Debian / Ubuntu)** | `.deb` | `sudo dpkg -i TireqX_*.deb` |
+| **Linux (Fedora / RHEL)** | `.rpm` | `sudo rpm -i TireqX-*.rpm` |
+| **Linux (Universal)** | `.AppImage` | `chmod +x TireqX_*.AppImage && ./TireqX_*.AppImage` |
+| **Arch Linux / CachyOS / EndeavourOS** | `.pkg.tar.zst` | `sudo pacman -U tireqx-*.pkg.tar.zst` |
+| **macOS (Apple Silicon & Intel)** | `aarch64.dmg` / `x64.dmg` | Buka `.dmg` lalu tarik **TireqX** ke folder **Applications** |
+| **Windows (x64)** | `-setup.exe` / `.msi` | Jalankan installer lalu ikuti panduan instalasi |
+
+### Verifikasi Checksum (`SHA256SUMS.txt`)
+Setiap rilis dilengkapi file `SHA256SUMS.txt` untuk memastikan integritas file:
+```bash
+sha256sum -c SHA256SUMS.txt
+```
+
+> **Catatan Windows & macOS:** Build beta awal belum menggunakan sertifikat *code-signing*. Di Windows pilih **More info → Run anyway** pada SmartScreen; di macOS izinkan aplikasi lewat **System Settings → Privacy & Security** (atau `xattr -cr /Applications/TireqX.app`).
+
 ---
 
 ## Fitur Utama
