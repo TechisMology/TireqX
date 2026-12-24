@@ -20,7 +20,7 @@
     <img src="https://img.shields.io/github/downloads/TechisMology/TireqX/total?style=flat-square&color=16A34A&label=Downloads" alt="Total Downloads" />
   </a>
   <a href="./LICENSE">
-    <img src="https://img.shields.io/github/license/TechisMology/TireqX?style=flat-square&color=0F172A&label=License" alt="MIT License" />
+    <img src="https://img.shields.io/badge/License-MIT-0F172A?style=flat-square" alt="MIT License" />
   </a>
   <img src="https://img.shields.io/badge/Platform-Linux%20%7C%20Arch%20%7C%20macOS%20%7C%20Windows-475569?style=flat-square" alt="Supported Platforms" />
 </p>
