@@ -86,8 +86,8 @@ cd packaging/arch && makepkg -si
 
 ## 5. Lokasi Penyimpanan Lokal
 
-### Database SQLite (`tireqx.db`)
-TireqX menyimpan database pada direktori *app data* sesuai sistem operasi (identifier: `com.fikri.tireqx`):
+### Database SQLite (`tireqx.db` / `tireqx-dev.db`)
+TireqX menyimpan database pada direktori *app data* sesuai sistem operasi (identifier: `com.fikri.tireqx`). Saat mode development (`bun run tauri dev`), database dipisahkan ke `tireqx-dev.db` agar tidak tercampur dengan `tireqx.db` milik aplikasi produksi:
 
 - **Linux:** `~/.local/share/com.fikri.tireqx/tireqx.db`
 - **macOS:** `~/Library/Application Support/com.fikri.tireqx/tireqx.db`

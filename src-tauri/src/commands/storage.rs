@@ -1,5 +1,5 @@
 use crate::crypto::CryptoState;
-use crate::db::{next_id, now_ms, DbState};
+use crate::db::{db_file_name, next_id, now_ms, DbState};
 use crate::models::{
     default_raw_content_type, AuthConfig, BodyConfig, CollectionWithRequests, EnvironmentItem,
     EnvironmentVar, HistoryItem, HttpRequestPayload, HttpResponsePayload, KeyValueRow, RequestItem,
@@ -526,7 +526,7 @@ pub fn get_storage_info(app: tauri::AppHandle) -> Result<StorageInfo, String> {
         .app_data_dir()
         .map_err(|e| format!("Failed to resolve app data dir: {e}"))?;
 
-    let db_path = app_data_dir.join("tireqx.db");
+    let db_path = app_data_dir.join(db_file_name());
     let db_size_bytes = std::fs::metadata(&db_path).map(|m| m.len()).unwrap_or(0);
 
     Ok(StorageInfo {

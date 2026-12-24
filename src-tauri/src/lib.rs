@@ -18,9 +18,18 @@ pub fn run() {
                 .app_data_dir()
                 .map_err(|e| format!("Failed to resolve app data dir: {e}"))?;
 
-            let cipher = SecretCipher::load_or_create(&app_data_dir)?;
-            let conn = init_db(&app_data_dir)?;
-            encrypt_legacy_plaintext_secrets(&conn, &cipher)?;
+            let cipher = SecretCipher::load_or_create(&app_data_dir).map_err(|e| {
+                eprintln!("[TireqX] Encryption initialization error: {e}");
+                e
+            })?;
+            let conn = init_db(&app_data_dir).map_err(|e| {
+                eprintln!("[TireqX] Database initialization error: {e}");
+                e
+            })?;
+            encrypt_legacy_plaintext_secrets(&conn, &cipher).map_err(|e| {
+                eprintln!("[TireqX] Secret migration error: {e}");
+                e
+            })?;
 
             app.manage(CryptoState(cipher));
             app.manage(DbState(std::sync::Mutex::new(conn)));

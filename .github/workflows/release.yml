@@ -35,14 +35,10 @@ jobs:
           - label: Linux (deb / rpm / AppImage)
             os: ubuntu-22.04
             artifact: tauri-linux
-          - label: macOS (Apple Silicon)
+          - label: macOS (Apple Silicon & Intel)
             os: macos-latest
-            rust_target: aarch64-apple-darwin
-            artifact: tauri-macos-arm64
-          - label: macOS (Intel)
-            os: macos-latest
-            rust_target: x86_64-apple-darwin
-            artifact: tauri-macos-x64
+            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
+            artifact: tauri-macos
           - label: Windows (x64)
             os: windows-latest
             artifact: tauri-windows
@@ -74,7 +70,7 @@ jobs:
       - name: Setup Rust stable
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.rust_target || '' }}
+          targets: ${{ matrix.rust_targets || '' }}
 
       - name: Cache Rust build artifacts
         uses: swatinem/rust-cache@v2
@@ -97,8 +93,12 @@ jobs:
             BUNDLE_ARGS="--bundles nsis"
           fi
 
-          if [ -n "${{ matrix.rust_target }}" ]; then
-            bun run tauri build --verbose ${BUNDLE_ARGS} --target "${{ matrix.rust_target }}"
+          if [ -n "${{ matrix.rust_targets }}" ]; then
+            IFS=',' read -ra TARGETS <<< "${{ matrix.rust_targets }}"
+            for target in "${TARGETS[@]}"; do
+              echo "Building Tauri bundle for target: ${target}"
+              bun run tauri build --verbose ${BUNDLE_ARGS} --target "${target}"
+            done
           else
             bun run tauri build --verbose ${BUNDLE_ARGS}
           fi

@@ -312,6 +312,7 @@ export const lastSavedTabId = writable<string | null>(null);
 export const sidebarTab = writable<SidebarTabId>('collections');
 export const sidebarDrawerOpen = writable<boolean>(true);
 export const collectionSearchFocusPending = writable<boolean>(false);
+export const workspaceInitError = writable<string | null>(null);
 
 export const activeTab = derived(
   [requestTabs, activeTabId],
@@ -385,6 +386,7 @@ export async function initWorkspace() {
   if (!isTauri()) return;
 
   try {
+    workspaceInitError.set(null);
     const historyLimit = get(appSettings).historyLimit;
     const [cols, envs, hist] = await Promise.all([
       getCollections(),
@@ -405,7 +407,9 @@ export async function initWorkspace() {
       activeTabId.set(firstReq.id);
     }
   } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
     console.error('Failed to initialize workspace from SQLite:', err);
+    workspaceInitError.set(`Failed to load local workspace: ${message}`);
   }
 }
 

@@ -2,7 +2,13 @@ use rusqlite::Connection;
 use std::env;
 use std::fs;
 use tireqx_lib::crypto::SecretCipher;
-use tireqx_lib::db::{encrypt_legacy_plaintext_secrets, init_db, next_id};
+use tireqx_lib::db::{db_file_name, encrypt_legacy_plaintext_secrets, init_db, next_id};
+
+/// Ensures debug/dev builds use an isolated `tireqx-dev.db` database separate from production `tireqx.db`.
+#[test]
+fn db_file_name_uses_dev_db_in_debug_builds() {
+    assert_eq!(db_file_name(), "tireqx-dev.db");
+}
 
 /// Ensures a fresh SQLite database initializes with empty collections and requests tables.
 #[test]
@@ -29,7 +35,7 @@ fn sqlite_init_starts_empty() {
 fn sqlite_migrates_missing_auth_and_body_columns() {
     let dir = env::temp_dir().join(format!("tireqx-db-mig-{}", next_id("t")));
     fs::create_dir_all(&dir).unwrap();
-    let db_path = dir.join("tireqx.db");
+    let db_path = dir.join(db_file_name());
 
     let legacy = Connection::open(&db_path).unwrap();
     legacy

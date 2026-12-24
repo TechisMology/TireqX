@@ -3,7 +3,7 @@
 # For AUR publishing, add 'bun' (or 'bun-bin') to makedepends and set source=("$pkgname-$pkgver.tar.gz::<release-url>").
 
 pkgname=tireqx
-pkgver=0.1.0_beta.2
+pkgver=0.1.0_beta.3
 pkgrel=1
 pkgdesc="Fast, lightweight, local-first desktop API client (Postman alternative)"
 arch=('x86_64' 'aarch64')
@@ -44,10 +44,11 @@ build() {
 
   cd "${repo}"
   "${bun_bin}" install --frozen-lockfile
-  "${bun_bin}" run build
 
   export CARGO_TARGET_DIR="${repo}/src-tauri/target"
-  cargo build --release --manifest-path "${repo}/src-tauri/Cargo.toml"
+  # Use `tauri build --no-bundle` (NOT raw `cargo build --release`) so Tauri embeds
+  # frontendDist (`../build`) and compiles in production mode instead of devUrl (localhost:1420).
+  "${bun_bin}" run tauri build --no-bundle
 }
 
 package() {

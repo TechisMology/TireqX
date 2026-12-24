@@ -24,12 +24,22 @@ pub fn next_id(prefix: &str) -> String {
     format!("{prefix}-{}-{seq}", now_ms())
 }
 
+/// Returns the active SQLite database filename (`tireqx-dev.db` in debug/dev builds, `tireqx.db` in release builds).
+pub fn db_file_name() -> &'static str {
+    if cfg!(debug_assertions) {
+        "tireqx-dev.db"
+    } else {
+        "tireqx.db"
+    }
+}
+
 /// Initializes the SQLite database in `app_data_dir`, locks file permissions, and runs schema migrations.
 pub fn init_db(app_data_dir: &Path) -> Result<Connection, String> {
     fs::create_dir_all(app_data_dir).map_err(|e| format!("Failed to create app data dir: {e}"))?;
     restrict_permissions(app_data_dir, true);
 
-    let db_path = app_data_dir.join("tireqx.db");
+    let db_name = db_file_name();
+    let db_path = app_data_dir.join(db_name);
     let conn = Connection::open(&db_path)
         .map_err(|e| format!("Failed to open SQLite database at {:?}: {e}", db_path))?;
     restrict_permissions(&db_path, false);
@@ -96,7 +106,7 @@ pub fn init_db(app_data_dir: &Path) -> Result<Connection, String> {
 
     // Restrict WAL/SHM sidecar files created after WAL mode activation
     for suffix in ["-wal", "-shm"] {
-        let sidecar = app_data_dir.join(format!("tireqx.db{suffix}"));
+        let sidecar = app_data_dir.join(format!("{db_name}{suffix}"));
         if sidecar.exists() {
             restrict_permissions(&sidecar, false);
         }

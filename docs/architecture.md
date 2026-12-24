@@ -53,6 +53,7 @@ TireqX/
 │   ├── app.html                                     # Template HTML utama SvelteKit
 │   ├── app.css                                      # Token @theme, dark mode, & @layer components reusable
 │   ├── routes/
+│   │   ├── +error.svelte                            # Halaman fallback error boundary dengan Reload & Copy
 │   │   ├── +layout.ts                               # Konfigurasi prerender / SSR off untuk static SPA Tauri
 │   │   ├── +layout.svelte                           # Root layout yang memuat app.css
 │   │   └── +page.svelte                             # Shell aplikasi, shortcut global, modal & toast root
@@ -189,6 +190,7 @@ TireqX/
 | `src/app.d.ts` | Deklarasi tipe TypeScript untuk konstanta global compile-time (`__APP_VERSION__`) yang disuntikkan Vite dari `package.json`. |
 | `src/app.html` | Kerangka dokumen HTML dasar yang memuat font (`Inter`, `JetBrains Mono`, `Sora`) dan mount target SvelteKit. |
 | `src/app.css` | Definisi token warna/font pada `@theme`, variabel dark mode (`data-theme` & `prefers-color-scheme`), utilitas method HTTP, serta kelas komponen reusable pada `@layer components` (`.btn-*`, `.input-box`, `.config-card`, `.setting-row`, `.code-editor-*`, `.dropdown-*`, `.modal-*`, `.toast-*`, `.tab-*`, `.kv-*`, `.json-*`). |
+| `src/routes/+error.svelte` | Halaman fallback error boundary SvelteKit jika terjadi crash rendering, menyediakan detail error, tombol **Reload App**, dan **Copy Details**. |
 | `src/routes/+layout.ts` | Menetapkan `ssr = false` agar aplikasi berjalan sebagai client-side SPA di dalam WebView Tauri. |
 | `src/routes/+layout.svelte` | Layout root minimal yang mengimpor `../app.css` dan merender `<slot />`. |
 | `src/routes/+page.svelte` | Shell utama aplikasi: inisialisasi settings & workspace SQLite saat mount, menangani keyboard shortcut global (`Ctrl/Cmd+S`, `Ctrl/Cmd+K`), menggabungkan `Sidebar`, `RequestTabs`, perpindahan tampilan antara `SettingsView`, `EnvironmentEditor`, atau editor Request (`UrlBar`, `ConfigArea`, `ResponseArea`), serta merender `SaveRequestModal` dan `ToastContainer`. |
