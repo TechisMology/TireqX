@@ -44,7 +44,7 @@ fi
 if [[ -n "${SEARCH_DIR}" ]]; then
   CLEAN_DIR="${SEARCH_DIR%/}"
   mapfile -t ARTIFACTS < <(
-    find "${CLEAN_DIR}" -type f \( \
+    find "${CLEAN_DIR}" -type f ! -name "*-debug-*.pkg.tar.*" \( \
       -name "*.deb" -o \
       -name "*.rpm" -o \
       -name "*.AppImage" -o \
@@ -57,7 +57,7 @@ if [[ -n "${SEARCH_DIR}" ]]; then
   )
 else
   mapfile -t ARTIFACTS < <(
-    find "${SEARCH_PATHS[@]}" -type f \( \
+    find "${SEARCH_PATHS[@]}" -type f ! -name "*-debug-*.pkg.tar.*" \( \
       -path "*/release/bundle/*" -o -path "*/packaging/arch/*" \
     \) \( \
       -name "*.deb" -o \

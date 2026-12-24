@@ -2,7 +2,7 @@
 Type=Application
 Name=TireqX
 GenericName=API Client
-Comment=Local-first desktop API client
+Comment=Fast, lightweight, local-first desktop API client
 Exec=tireqx
 Icon=tireqx
 Terminal=false

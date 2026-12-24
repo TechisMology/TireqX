@@ -151,7 +151,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: arch-linux
-          path: packaging/arch/*.pkg.tar.zst
+          path: |
+            packaging/arch/*.pkg.tar.zst
+            !packaging/arch/*-debug-*.pkg.tar.zst
 
   publish-release:
     name: Publish Draft Release + SHA256SUMS

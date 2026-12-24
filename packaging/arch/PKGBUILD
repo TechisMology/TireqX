@@ -3,9 +3,9 @@
 # For AUR publishing, add 'bun' (or 'bun-bin') to makedepends and set source=("$pkgname-$pkgver.tar.gz::<release-url>").
 
 pkgname=tireqx
-pkgver=0.1.0_beta.1
+pkgver=0.1.0_beta.2
 pkgrel=1
-pkgdesc="Local-first desktop API client built with SvelteKit, Tauri v2, Rust, and SQLite"
+pkgdesc="Fast, lightweight, local-first desktop API client (Postman alternative)"
 arch=('x86_64' 'aarch64')
 url="https://github.com/TechisMology/TireqX"
 license=('MIT')
@@ -17,7 +17,7 @@ depends=(
   'hicolor-icon-theme'
 )
 makedepends=('cargo')
-options=('!lto')
+options=('!lto' '!debug')
 
 # Resolve repository root relative to packaging/arch/
 _repo_dir() {

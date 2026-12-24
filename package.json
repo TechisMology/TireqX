@@ -1,7 +1,7 @@
 {
   "name": "tireqx",
-  "version": "0.1.0-beta.1",
-  "description": "",
+  "version": "0.1.0-beta.2",
+  "description": "Fast, lightweight, local-first desktop API client (Postman alternative)",
   "type": "module",
   "scripts": {
     "dev": "vite dev",
