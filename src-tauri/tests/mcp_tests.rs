@@ -3,11 +3,11 @@ use rusqlite::params;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::{env, fs};
-use tireqx_lib::commands::storage::{insert_collection, read_data_version};
 use tireqx_lib::crypto::SecretCipher;
-use tireqx_lib::db::{db_file_name, init_db, next_id, open_db_read_only, open_db_read_write};
+use tireqx_lib::db::{db_file_name, init_db, next_id, open_db_read_only};
 use tireqx_lib::mcp::{
-    build_request, is_placeholder_only, parse_allow_write, redact_json, redact_url, redact_value,
+    build_request, is_placeholder_only, parse_options, redact_json, redact_response_json,
+    redact_url, redact_value,
     CreateEnvironmentParams, EnsureCollectionParams, GetRequestParams, SaveRequestParams,
     TireqxMcp, APP_IDENTIFIER,
 };
@@ -110,6 +110,20 @@ fn redact_json_keeps_structure_only() {
     let input = json!({ "a": ["x", 1, true, null], "b": { "c": "{{v}}" } });
     let expected = json!({ "a": ["[REDACTED]", "[REDACTED]", true, null], "b": { "c": "{{v}}" } });
     assert_eq!(redact_json(&input), expected);
+}
+
+/// Ensures responses stay readable while credentials and JWTs are hidden.
+#[test]
+fn redact_response_json_hides_only_credentials() {
+    let input = json!({
+        "id": 7, "name": "Budi", "accessToken": "abc", "api-key": "k", "expires": 3600,
+        "session": { "cookies": ["c"] }, "note": "eyJh.eyJi.sig", "password": null
+    });
+    let expected = json!({
+        "id": 7, "name": "Budi", "accessToken": "[REDACTED]", "api-key": "[REDACTED]", "expires": 3600,
+        "session": { "cookies": ["[REDACTED]"] }, "note": "[REDACTED]", "password": null
+    });
+    assert_eq!(redact_response_json(&input, false), expected);
 }
 
 /// Ensures no tool leaks a stored secret while names, structure, and placeholders remain available.
@@ -305,23 +319,6 @@ fn ensure_collection_asks_before_using_an_existing_one() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// Ensures the app connection notices MCP writes but not its own.
-#[test]
-fn data_version_changes_only_for_external_writes() {
-    let dir = temp_dir("version");
-    seed(&dir);
-    let app = open_db_read_write(&dir).unwrap();
-    let initial = read_data_version(&app).unwrap();
-
-    insert_collection(&app, "From app").unwrap();
-    assert_eq!(read_data_version(&app).unwrap(), initial);
-    ensure(&TireqxMcp::new(dir.clone(), true), json!({ "name": "From MCP" })).unwrap();
-    assert_ne!(read_data_version(&app).unwrap(), initial);
-
-    drop(app);
-    let _ = fs::remove_dir_all(&dir);
-}
-
 /// Ensures requests are appended with all their parts and existing requests are never overwritten.
 #[test]
 fn save_request_appends_without_overwriting() {
@@ -393,10 +390,15 @@ fn build_request_rejects_literal_credentials() {
 /// Ensures `--no-write` refuses every write and unknown options are errors instead of being ignored.
 #[test]
 fn no_write_blocks_changes() {
-    let args = |list: &[&str]| parse_allow_write(list.iter().map(|s| s.to_string()));
-    assert_eq!(args(&[]), Ok(true));
-    assert_eq!(args(&["--no-write"]), Ok(false));
-    assert!(args(&["--no-wirte"]).is_err());
+    let args = |list: &[&str]| {
+        parse_options(list.iter().map(|s| s.to_string())).map(|o| (o.allow_write, o.bridge_port))
+    };
+    assert_eq!(args(&[]), Ok((true, None)));
+    assert_eq!(args(&["--no-write"]), Ok((false, None)));
+    assert_eq!(args(&["--bridge", "9878", "--no-write"]), Ok((false, Some(9878))));
+    for bad in [&["--no-wirte"][..], &["--bridge"], &["--bridge", "0"], &["--bridge", "x"]] {
+        assert!(args(bad).is_err(), "{bad:?}");
+    }
 
     let dir = temp_dir("nowrite");
     seed(&dir);

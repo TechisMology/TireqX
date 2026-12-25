@@ -105,19 +105,6 @@ pub fn load_collections(
     Ok(result)
 }
 
-/// Returns SQLite's `data_version`, which changes only when another connection modifies the database.
-#[tauri::command]
-pub fn get_data_version(state: State<'_, DbState>) -> Result<i64, String> {
-    let conn = state.0.lock().map_err(|e| format!("DB lock error: {e}"))?;
-    read_data_version(&conn)
-}
-
-/// Reads `PRAGMA data_version` from an open connection.
-pub fn read_data_version(conn: &Connection) -> Result<i64, String> {
-    conn.query_row("PRAGMA data_version", [], |row| row.get(0))
-        .map_err(|e| format!("Failed to read database version: {e}"))
-}
-
 /// Creates a new collection in SQLite and returns the created record.
 #[tauri::command]
 pub fn create_collection(

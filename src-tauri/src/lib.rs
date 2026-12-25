@@ -1,4 +1,6 @@
+pub mod app_window;
 pub mod commands;
+pub mod control;
 pub mod crypto;
 pub mod db;
 pub mod mcp;
@@ -11,9 +13,14 @@ use tauri::Manager;
 /// Initializes the SQLite database, loads the AES-256-GCM cipher, configures the main window icon, and runs the Tauri app.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let control_port = control::control_port(std::env::args().skip(1)).unwrap_or_else(|e| {
+        eprintln!("[TireqX] {e}");
+        std::process::exit(2);
+    });
+
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .setup(|app| {
+        .setup(move |app| {
             let app_data_dir = app
                 .path()
                 .app_data_dir()
@@ -33,7 +40,16 @@ pub fn run() {
             })?;
 
             app.manage(CryptoState(cipher));
+            app.manage(app_window::PendingSends::default());
             app.manage(DbState(std::sync::Mutex::new(conn)));
+
+            // The app stays usable without the bridge, for example when the port is taken.
+            if let Some(port) = control_port {
+                match app_window::start_control(app.handle().clone(), app_data_dir, port) {
+                    Ok(()) => eprintln!("[TireqX] Control channel ready on 127.0.0.1:{port}"),
+                    Err(e) => eprintln!("[TireqX] {e}"),
+                }
+            }
 
             if let (Some(window), Some(icon)) = (
                 app.get_webview_window("main"),
@@ -45,8 +61,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            app_window::complete_bridge_send,
             commands::http::send_http_request,
-            commands::storage::get_data_version,
             commands::storage::get_collections,
             commands::storage::create_collection,
             commands::storage::rename_collection,

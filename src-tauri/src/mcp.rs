@@ -1,6 +1,8 @@
-//! MCP server (`tireqx mcp [--no-write]`) exposing saved collections and environments over stdio.
+//! MCP server (`tireqx mcp [--no-write] [--bridge <port>]`) exposing saved collections and environments over stdio.
 //! It can add collections, requests, and environments, but never changes or deletes existing data.
 //! With `--no-write` the write tools are not offered at all.
+//! With `--bridge` every tool runs inside the app started with `tireqx --control <port>`, which
+//! updates its window immediately; without it the tools work on the database directly.
 //!
 //! Stdout carries the MCP protocol, so nothing in this module may print to it.
 //! Values are hidden unless known to be harmless, because agents forward tool output to a model.
@@ -9,18 +11,25 @@ use crate::commands::http::is_sensitive_header;
 use crate::commands::storage::{
     insert_collection, load_collections, load_environments, store_environment, store_request,
 };
+use crate::control::{parse_port, Bridge};
 use crate::crypto::SecretCipher;
 use crate::db::{next_id, open_db_read_only, open_db_read_write};
 use crate::models::{
-    AuthConfig, CollectionWithRequests, EnvironmentItem, EnvironmentVar, FormDataRow, KeyValueRow,
-    RequestItem,
+    AuthConfig, CollectionWithRequests, EnvironmentItem, EnvironmentVar, FormDataRow,
+    HttpResponsePayload, KeyValueRow, RequestItem,
 };
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
-use rmcp::model::{Implementation, ServerCapabilities, ServerConfig};
+use rmcp::handler::server::tool::ToolCallContext;
+use rmcp::model::{
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
+    ServerCapabilities, ServerConfig,
+};
+use rmcp::service::RequestContext;
 use rmcp::schemars::JsonSchema;
-use rmcp::{tool, tool_handler, tool_router, ServerHandler, ServiceExt};
+use rmcp::{tool, tool_handler, tool_router, ErrorData, RoleServer, ServerHandler, ServiceExt};
 use rusqlite::{Connection, Transaction, TransactionBehavior};
+use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -33,8 +42,25 @@ const REDACTED: &str = "[REDACTED]";
 /// Tools removed by `--no-write`.
 const WRITE_TOOLS: [&str; 3] = ["create_environment", "ensure_collection", "save_request"];
 
+/// Tools that only work on a running app, so they are offered with `--bridge` only.
+const OPEN_REQUEST_TOOL: &str = "open_request";
+const SEND_REQUEST_TOOL: &str = "send_request";
+
+/// Longest response body returned to the agent; the app shows it in full.
+const MAX_BODY_CHARS: usize = 20_000;
+
+const BRIDGE_INSTRUCTIONS: &str = "Tools act in the running TireqX window, which the user can see. \
+After saving a request, call open_request with its id to show it.";
+
+const SEND_INSTRUCTIONS: &str = "When the user asks you to check, test or debug an endpoint, work like a \
+developer: find the saved request (save it first if it is missing), call send_request, and base your \
+answer on the real response instead of guessing. Then explain what was sent, the status and time, what \
+the body and test results mean, the likely cause if something is wrong, and the next step. GET, HEAD \
+and OPTIONS may be sent whenever that helps. POST, PUT, PATCH and DELETE can change data, so send them \
+only when the user asked to run or check that request, and do not repeat them without asking.";
+
 const BASE_INSTRUCTIONS: &str = "Access to API requests saved in the TireqX desktop app. \
-Secrets are redacted and requests cannot be sent.";
+Secrets are redacted.";
 
 const WRITE_INSTRUCTIONS: &str = "When the user asks you to create or save API requests, first call \
 ensure_collection with the name of the current project's root folder (unless the user names another \
@@ -625,7 +651,143 @@ fn begin_write(conn: &Connection) -> Result<Transaction<'_>, String> {
 pub struct TireqxMcp {
     data_dir: PathBuf,
     allow_write: bool,
+    bridge: Option<Bridge>,
     tool_router: ToolRouter<Self>,
+}
+
+/// What the app window must do after a tool ran in the app.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AppEvent {
+    /// Reload collections and environments.
+    DataChanged,
+    /// Show the saved request with this id in a tab.
+    OpenRequest(String),
+}
+
+/// The app window that bridged tools act on.
+pub trait AppWindow {
+    /// Tells the window what to update.
+    fn notify(&self, event: AppEvent);
+    /// Opens the saved request, sends it as the Send button does, and waits for the outcome.
+    fn send(&self, request_id: &str) -> Result<SendOutcome, String>;
+}
+
+/// One assertion of a request's test script.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TestOutcome {
+    pub name: String,
+    pub passed: bool,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+/// What the window shows after sending a request. `error` means no response was received.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SendOutcome {
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub response: Option<HttpResponsePayload>,
+    #[serde(default)]
+    pub environment: Option<String>,
+    #[serde(default)]
+    pub test_results: Vec<TestOutcome>,
+    #[serde(default)]
+    pub test_error: Option<String>,
+}
+
+/// Returns `true` for response field names that usually hold credentials.
+fn is_secret_key(key: &str) -> bool {
+    let key: String = key
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .collect::<String>()
+        .to_lowercase();
+    ["token", "secret", "password", "passwd", "apikey", "authorization", "cookie", "privatekey", "jwt"]
+        .iter()
+        .any(|word| key.contains(word))
+}
+
+/// Hides credentials in a response: strings below secret-looking keys and JWTs anywhere.
+pub fn redact_response_json(value: &Value, below_secret_key: bool) -> Value {
+    match value {
+        Value::Object(map) => map
+            .iter()
+            .map(|(k, v)| (k.clone(), redact_response_json(v, below_secret_key || is_secret_key(k))))
+            .collect::<serde_json::Map<_, _>>()
+            .into(),
+        Value::Array(items) => items
+            .iter()
+            .map(|item| redact_response_json(item, below_secret_key))
+            .collect(),
+        Value::String(s) => {
+            let is_jwt = s.starts_with("eyJ") && s.matches('.').count() == 2;
+            if !s.is_empty() && (below_secret_key || is_jwt) {
+                REDACTED.into()
+            } else {
+                value.clone()
+            }
+        }
+        _ => value.clone(),
+    }
+}
+
+/// Builds the `send_request` output from what the window shows.
+pub fn describe_send(req: &RequestItem, outcome: &SendOutcome) -> Value {
+    let mut out = json!({
+        "request": { "id": req.id, "name": req.name, "method": req.method, "url": redact_url(&req.url) },
+        "environment": outcome.environment,
+    });
+    if let Some(error) = &outcome.error {
+        out["error"] = json!(error);
+        return out;
+    }
+    let Some(res) = &outcome.response else {
+        out["error"] = json!("The app returned no response");
+        return out;
+    };
+
+    let headers: Value = res
+        .headers
+        .iter()
+        .map(|h| {
+            let hidden = is_sensitive_header(&h.key) || is_secret_key(&h.key);
+            json!({ "key": h.key, "value": if hidden { REDACTED } else { h.value.as_str() } })
+        })
+        .collect();
+    let body = match serde_json::from_str::<Value>(&res.body) {
+        Ok(json) => redact_response_json(&json, false).to_string(),
+        Err(_) => res.body.clone(),
+    };
+    out["response"] = json!({
+        "status": res.status,
+        "statusText": res.status_text,
+        "finalUrl": redact_url(&res.final_url),
+        "durationMs": res.duration_ms,
+        "sizeBytes": res.size_bytes,
+        "headers": headers,
+        "body": body.chars().take(MAX_BODY_CHARS).collect::<String>(),
+        "bodyTruncated": body.chars().count() > MAX_BODY_CHARS,
+    });
+    out["tests"] = outcome
+        .test_results
+        .iter()
+        .map(|t| json!({ "name": t.name, "passed": t.passed, "error": t.error }))
+        .collect();
+    if let Some(error) = &outcome.test_error {
+        out["testScriptError"] = json!(error);
+    }
+    out
+}
+
+/// Parses tool arguments, treating missing arguments as an empty object.
+fn parse_args<T: DeserializeOwned>(arguments: Value) -> Result<Parameters<T>, String> {
+    let arguments = if arguments.is_null() { json!({}) } else { arguments };
+    serde_json::from_value(arguments)
+        .map(Parameters)
+        .map_err(|e| format!("Invalid arguments: {e}"))
 }
 
 #[tool_router]
@@ -633,12 +795,64 @@ impl TireqxMcp {
     /// Creates a server for `data_dir`, leaving out the write tools unless `allow_write` is set.
     pub fn new(data_dir: PathBuf, allow_write: bool) -> Self {
         let mut tool_router = Self::tool_router();
+        tool_router.remove_route(OPEN_REQUEST_TOOL);
+        tool_router.remove_route(SEND_REQUEST_TOOL);
         if !allow_write {
             for name in WRITE_TOOLS {
                 tool_router.remove_route(name);
             }
         }
-        Self { data_dir, allow_write, tool_router }
+        Self { data_dir, allow_write, bridge: None, tool_router }
+    }
+
+    /// Creates a server that forwards every tool to the app started with `--control <port>`.
+    pub fn bridged(data_dir: PathBuf, allow_write: bool, port: u16) -> Self {
+        let mut server = Self::new(data_dir.clone(), allow_write);
+        server.tool_router.add_route(rmcp::handler::server::router::tool::ToolRoute::new(
+            Self::open_request_tool_attr(),
+            Self::open_request,
+        ));
+        if allow_write {
+            server.tool_router.add_route(rmcp::handler::server::router::tool::ToolRoute::new(
+                Self::send_request_tool_attr(),
+                Self::send_request,
+            ));
+        }
+        server.bridge = Some(Bridge::new(data_dir, port));
+        server
+    }
+
+    /// Runs a tool forwarded by a bridge inside the app and has the window follow it.
+    pub fn run_in_app(
+        &self,
+        tool: &str,
+        arguments: Value,
+        window: &dyn AppWindow,
+    ) -> Result<String, String> {
+        let result = match tool {
+            "list_collections" => self.list_collections(),
+            "list_environments" => self.list_environments(),
+            "get_request" => self.get_request(parse_args(arguments)?),
+            "create_environment" => self.create_environment(parse_args(arguments)?),
+            "ensure_collection" => self.ensure_collection(parse_args(arguments)?),
+            "save_request" => self.save_request(parse_args(arguments)?),
+            OPEN_REQUEST_TOOL => {
+                let Parameters(GetRequestParams { id }) = parse_args(arguments)?;
+                self.get_request(Parameters(GetRequestParams { id: id.clone() }))?;
+                window.notify(AppEvent::OpenRequest(id));
+                Ok("Opening the request in TireqX.".to_string())
+            }
+            SEND_REQUEST_TOOL => {
+                let Parameters(GetRequestParams { id }) = parse_args(arguments)?;
+                let request = self.find_request(&id)?;
+                Ok(describe_send(&request, &window.send(&id)?).to_string())
+            }
+            other => Err(format!("Unknown tool '{other}'. The app and the MCP server may be different versions.")),
+        }?;
+        if WRITE_TOOLS.contains(&tool) {
+            window.notify(AppEvent::DataChanged);
+        }
+        Ok(result)
     }
 
     /// Opens the database and key per call, so changes saved in the app are always visible.
@@ -647,6 +861,16 @@ impl TireqxMcp {
         let cipher = SecretCipher::load_existing(&self.data_dir)?;
         verify_key(&conn, &cipher)?;
         Ok((conn, cipher))
+    }
+
+    /// Loads one saved request by id.
+    fn find_request(&self, id: &str) -> Result<RequestItem, String> {
+        let (conn, cipher) = self.open()?;
+        load_collections(&conn, &cipher)?
+            .into_iter()
+            .flat_map(|col| col.requests)
+            .find(|req| req.id == id)
+            .ok_or_else(|| format!("Request '{id}' not found. Use list_collections to see valid ids."))
     }
 
     /// Opens the database for writing, refusing when the server was started with `--no-write`.
@@ -679,13 +903,31 @@ impl TireqxMcp {
         &self,
         Parameters(GetRequestParams { id }): Parameters<GetRequestParams>,
     ) -> Result<String, String> {
-        let (conn, cipher) = self.open()?;
-        load_collections(&conn, &cipher)?
-            .iter()
-            .flat_map(|col| &col.requests)
-            .find(|req| req.id == id)
-            .map(|req| describe_request(req).to_string())
-            .ok_or_else(|| format!("Request '{id}' not found. Use list_collections to see valid ids."))
+        Ok(describe_request(&self.find_request(&id)?).to_string())
+    }
+
+    /// Shows a saved request in the app window; `run_in_app` does the work on the app's side.
+    #[tool(
+        description = "Show a saved request in a tab of the running TireqX window. It is opened, not sent.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    pub fn open_request(
+        &self,
+        Parameters(GetRequestParams { .. }): Parameters<GetRequestParams>,
+    ) -> Result<String, String> {
+        Err("open_request needs the running app: start the MCP server with --bridge <port>".to_string())
+    }
+
+    /// Sends a saved request in the app window; `run_in_app` does the work on the app's side.
+    #[tool(
+        description = "Open a saved request in the running TireqX window and press Send: resolves the active environment, runs its scripts and tests, and returns the real status, headers, body and test results. Credentials in the response are redacted. POST, PUT, PATCH and DELETE can change data on the server.",
+        annotations(read_only_hint = false, destructive_hint = true, idempotent_hint = false, open_world_hint = true)
+    )]
+    pub fn send_request(
+        &self,
+        Parameters(GetRequestParams { .. }): Parameters<GetRequestParams>,
+    ) -> Result<String, String> {
+        Err("send_request needs the running app: start the MCP server with --bridge <port>".to_string())
     }
 
     /// Lists every environment with its variable names.
@@ -811,34 +1053,84 @@ impl ServerHandler for TireqxMcp {
         let mode = if self.allow_write { WRITE_INSTRUCTIONS } else { "This server is read-only." };
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("tireqx", env!("CARGO_PKG_VERSION")))
-            .with_instructions(format!("{BASE_INSTRUCTIONS} {mode}"))
+            .with_instructions(match self.bridge {
+                Some(_) if self.allow_write => {
+                    format!("{BASE_INSTRUCTIONS} {mode} {BRIDGE_INSTRUCTIONS} {SEND_INSTRUCTIONS}")
+                }
+                Some(_) => format!("{BASE_INSTRUCTIONS} {mode} Requests cannot be sent. {BRIDGE_INSTRUCTIONS}"),
+                None => format!("{BASE_INSTRUCTIONS} {mode} Requests cannot be sent without --bridge."),
+            })
+    }
+
+    /// Runs a tool here, or forwards it to the app when bridged.
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        let Some(bridge) = self.bridge.clone() else {
+            return self.tool_router.call(ToolCallContext::new(self, request, context)).await;
+        };
+        if !self.tool_router.has_route(&request.name) {
+            return Err(ErrorData::invalid_params("tool not found", None));
+        }
+        let arguments = Value::Object(request.arguments.unwrap_or_default());
+        let forward = move || match request.name.as_ref() {
+            SEND_REQUEST_TOOL => bridge.call_slow(SEND_REQUEST_TOOL, arguments),
+            name => bridge.call(name, arguments),
+        };
+        let result = tokio::task::spawn_blocking(forward)
+            .await
+            .map_err(|e| ErrorData::internal_error(format!("Bridge call failed: {e}"), None))?;
+        Ok(match result {
+            Ok(text) => CallToolResult::success(vec![ContentBlock::text(text)]),
+            Err(text) => CallToolResult::error(vec![ContentBlock::text(text)]),
+        }
+        .into())
     }
 }
 
-/// Parses the arguments after `mcp` and returns whether writing is allowed.
+/// Options of `tireqx mcp`.
+#[derive(Debug, PartialEq, Eq)]
+pub struct McpOptions {
+    pub allow_write: bool,
+    pub bridge_port: Option<u16>,
+}
+
+/// Parses the arguments after `mcp`.
 /// Unknown arguments are errors, so a misspelled `--no-write` never starts a writable server.
-pub fn parse_allow_write(args: impl IntoIterator<Item = String>) -> Result<bool, String> {
-    let mut allow_write = true;
-    for arg in args {
+pub fn parse_options(args: impl IntoIterator<Item = String>) -> Result<McpOptions, String> {
+    let mut options = McpOptions { allow_write: true, bridge_port: None };
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--no-write" => allow_write = false,
-            other => return Err(format!("Unknown option '{other}'. Usage: tireqx mcp [--no-write]")),
+            "--no-write" => options.allow_write = false,
+            "--bridge" => options.bridge_port = Some(parse_port(args.next(), "--bridge")?),
+            other => {
+                return Err(format!(
+                    "Unknown option '{other}'. Usage: tireqx mcp [--no-write] [--bridge <port>]"
+                ))
+            }
         }
     }
-    Ok(allow_write)
+    Ok(options)
 }
 
 /// Serves MCP over stdio until the client disconnects. `args` are the arguments after `mcp`.
 pub fn run(args: impl IntoIterator<Item = String>) -> Result<(), String> {
-    let allow_write = parse_allow_write(args)?;
+    let options = parse_options(args)?;
     let data_dir = dirs::data_dir()
         .ok_or("Failed to resolve the user data directory")?
         .join(APP_IDENTIFIER);
+    let server = match options.bridge_port {
+        Some(port) => TireqxMcp::bridged(data_dir, options.allow_write, port),
+        None => TireqxMcp::new(data_dir, options.allow_write),
+    };
 
     tokio::runtime::Runtime::new()
         .map_err(|e| format!("Failed to start async runtime: {e}"))?
         .block_on(async {
-            let service = TireqxMcp::new(data_dir, allow_write)
+            let service = server
                 .serve(rmcp::transport::stdio())
                 .await
                 .map_err(|e| format!("Failed to start MCP server: {e}"))?;
