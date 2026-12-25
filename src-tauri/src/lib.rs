@@ -1,6 +1,7 @@
 pub mod commands;
 pub mod crypto;
 pub mod db;
+pub mod mcp;
 pub mod models;
 
 use crypto::{CryptoState, SecretCipher};
@@ -45,6 +46,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::http::send_http_request,
+            commands::storage::get_data_version,
             commands::storage::get_collections,
             commands::storage::create_collection,
             commands::storage::rename_collection,

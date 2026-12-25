@@ -1,11 +1,11 @@
-use crate::crypto::CryptoState;
+use crate::crypto::{CryptoState, SecretCipher};
 use crate::db::{db_file_name, next_id, now_ms, DbState};
 use crate::models::{
     default_raw_content_type, AuthConfig, BodyConfig, CollectionWithRequests, EnvironmentItem,
     EnvironmentVar, HistoryItem, HttpRequestPayload, HttpResponsePayload, KeyValueRow, RequestItem,
     RequestSettings, StorageInfo,
 };
-use rusqlite::params;
+use rusqlite::{params, Connection};
 use tauri::{Manager, State};
 
 /// Fetches all collections along with their nested requests ordered by sort order.
@@ -15,7 +15,14 @@ pub fn get_collections(
     crypto: State<'_, CryptoState>,
 ) -> Result<Vec<CollectionWithRequests>, String> {
     let conn = state.0.lock().map_err(|e| format!("DB lock error: {e}"))?;
+    load_collections(&conn, &crypto.0)
+}
 
+/// Loads all collections with their nested requests from an open connection, decrypting stored auth.
+pub fn load_collections(
+    conn: &Connection,
+    cipher: &SecretCipher,
+) -> Result<Vec<CollectionWithRequests>, String> {
     let mut col_stmt = conn
         .prepare("SELECT id, name, sort_order, created_at FROM collections ORDER BY sort_order ASC, created_at ASC")
         .map_err(|e| format!("Failed to prepare collections query: {e}"))?;
@@ -55,8 +62,7 @@ pub fn get_collections(
             let headers: Vec<KeyValueRow> = serde_json::from_str(&headers_json).unwrap_or_default();
             let body_config: BodyConfig =
                 serde_json::from_str(&body_config_json).unwrap_or_default();
-            let decrypted_auth = crypto
-                .0
+            let decrypted_auth = cipher
                 .decrypt_if_needed(&auth_json)
                 .unwrap_or_else(|_| "{}".to_string());
             let auth: AuthConfig = serde_json::from_str(&decrypted_auth).unwrap_or_default();
@@ -99,18 +105,36 @@ pub fn get_collections(
     Ok(result)
 }
 
+/// Returns SQLite's `data_version`, which changes only when another connection modifies the database.
+#[tauri::command]
+pub fn get_data_version(state: State<'_, DbState>) -> Result<i64, String> {
+    let conn = state.0.lock().map_err(|e| format!("DB lock error: {e}"))?;
+    read_data_version(&conn)
+}
+
+/// Reads `PRAGMA data_version` from an open connection.
+pub fn read_data_version(conn: &Connection) -> Result<i64, String> {
+    conn.query_row("PRAGMA data_version", [], |row| row.get(0))
+        .map_err(|e| format!("Failed to read database version: {e}"))
+}
+
 /// Creates a new collection in SQLite and returns the created record.
 #[tauri::command]
 pub fn create_collection(
     state: State<'_, DbState>,
     name: String,
 ) -> Result<CollectionWithRequests, String> {
+    let conn = state.0.lock().map_err(|e| format!("DB lock error: {e}"))?;
+    insert_collection(&conn, &name)
+}
+
+/// Inserts a collection after the existing ones and returns the created record.
+pub fn insert_collection(conn: &Connection, name: &str) -> Result<CollectionWithRequests, String> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
         return Err("Collection name cannot be empty".to_string());
     }
 
-    let conn = state.0.lock().map_err(|e| format!("DB lock error: {e}"))?;
     let id = next_id("col");
     let ts = now_ms();
     let max_order: i64 = conn
@@ -176,10 +200,18 @@ pub fn delete_collection(state: State<'_, DbState>, id: String) -> Result<(), St
 pub fn save_request(
     state: State<'_, DbState>,
     crypto: State<'_, CryptoState>,
-    mut request: RequestItem,
+    request: RequestItem,
 ) -> Result<RequestItem, String> {
     let conn = state.0.lock().map_err(|e| format!("DB lock error: {e}"))?;
+    store_request(&conn, &crypto.0, request)
+}
 
+/// Inserts or updates a request on an open connection, encrypting its auth config.
+pub fn store_request(
+    conn: &Connection,
+    cipher: &SecretCipher,
+    mut request: RequestItem,
+) -> Result<RequestItem, String> {
     if request.id.trim().is_empty() {
         request.id = next_id("req");
     }
@@ -204,7 +236,7 @@ pub fn save_request(
         .map_err(|e| format!("Failed to serialize body config: {e}"))?;
     let auth_json_plain = serde_json::to_string(&request.auth)
         .map_err(|e| format!("Failed to serialize auth config: {e}"))?;
-    let auth_json = crypto.0.encrypt(&auth_json_plain)?;
+    let auth_json = cipher.encrypt(&auth_json_plain)?;
     let settings_json = serde_json::to_string(&request.settings)
         .map_err(|e| format!("Failed to serialize request settings: {e}"))?;
 
@@ -289,7 +321,14 @@ pub fn get_environments(
     crypto: State<'_, CryptoState>,
 ) -> Result<Vec<EnvironmentItem>, String> {
     let conn = state.0.lock().map_err(|e| format!("DB lock error: {e}"))?;
+    load_environments(&conn, &crypto.0)
+}
 
+/// Loads all environments from an open connection, decrypting their stored variables.
+pub fn load_environments(
+    conn: &Connection,
+    cipher: &SecretCipher,
+) -> Result<Vec<EnvironmentItem>, String> {
     let mut stmt = conn
         .prepare("SELECT id, name, variables_json, is_active, updated_at FROM environments ORDER BY updated_at ASC")
         .map_err(|e| format!("Failed to prepare environments query: {e}"))?;
@@ -297,8 +336,7 @@ pub fn get_environments(
     let rows = stmt
         .query_map([], |row| {
             let vars_json_raw: String = row.get(2)?;
-            let decrypted_vars = crypto
-                .0
+            let decrypted_vars = cipher
                 .decrypt_if_needed(&vars_json_raw)
                 .unwrap_or_else(|_| "[]".to_string());
             let variables: Vec<EnvironmentVar> =
@@ -324,6 +362,16 @@ pub fn get_environments(
 pub fn save_environment(
     state: State<'_, DbState>,
     crypto: State<'_, CryptoState>,
+    env: EnvironmentItem,
+) -> Result<EnvironmentItem, String> {
+    let conn = state.0.lock().map_err(|e| format!("DB lock error: {e}"))?;
+    store_environment(&conn, &crypto.0, env)
+}
+
+/// Inserts or updates an environment on an open connection, generating an ID when it is empty.
+pub fn store_environment(
+    conn: &Connection,
+    cipher: &SecretCipher,
     mut env: EnvironmentItem,
 ) -> Result<EnvironmentItem, String> {
     let trimmed = env.name.trim();
@@ -332,7 +380,6 @@ pub fn save_environment(
     }
     env.name = trimmed.to_string();
 
-    let conn = state.0.lock().map_err(|e| format!("DB lock error: {e}"))?;
     if env.id.trim().is_empty() {
         env.id = next_id("env");
     }
@@ -340,7 +387,7 @@ pub fn save_environment(
 
     let vars_json_plain = serde_json::to_string(&env.variables)
         .map_err(|e| format!("Failed to serialize variables: {e}"))?;
-    let vars_json = crypto.0.encrypt(&vars_json_plain)?;
+    let vars_json = cipher.encrypt(&vars_json_plain)?;
 
     if env.is_active {
         conn.execute("UPDATE environments SET is_active = 0", [])

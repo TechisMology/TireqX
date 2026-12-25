@@ -182,6 +182,15 @@ export async function getCollections(): Promise<CollectionWithRequests[]> {
 }
 
 /**
+ * Reads SQLite's data version, which changes only when another process (such as the MCP server) writes.
+ * @returns {Promise<number>} Current data version, or `0` outside Tauri.
+ */
+export async function getDataVersion(): Promise<number> {
+  if (!isTauri()) return 0;
+  return invoke<number>('get_data_version');
+}
+
+/**
  * Creates a new collection in SQLite.
  * @param {string} name - Display name for the new collection.
  * @returns {Promise<CollectionWithRequests>} Newly created collection record.

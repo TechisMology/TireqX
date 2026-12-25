@@ -1,5 +1,5 @@
 use crate::crypto::{restrict_permissions, SecretCipher};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OpenFlags};
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -112,6 +112,32 @@ pub fn init_db(app_data_dir: &Path) -> Result<Connection, String> {
         }
     }
 
+    Ok(conn)
+}
+
+/// Opens the existing SQLite database read-only, without creating files or running migrations.
+pub fn open_db_read_only(app_data_dir: &Path) -> Result<Connection, String> {
+    open_existing_db(app_data_dir, OpenFlags::SQLITE_OPEN_READ_ONLY)
+}
+
+/// Opens the existing SQLite database for writing, without creating files or running migrations.
+pub fn open_db_read_write(app_data_dir: &Path) -> Result<Connection, String> {
+    open_existing_db(app_data_dir, OpenFlags::SQLITE_OPEN_READ_WRITE)
+}
+
+/// Opens the database with `flags`, failing when the app has not created it yet.
+fn open_existing_db(app_data_dir: &Path, flags: OpenFlags) -> Result<Connection, String> {
+    let db_path = app_data_dir.join(db_file_name());
+    if !db_path.exists() {
+        return Err(format!(
+            "TireqX database not found at {}. Open the TireqX app once, then try again.",
+            db_path.display()
+        ));
+    }
+    let conn = Connection::open_with_flags(&db_path, flags)
+        .map_err(|e| format!("Failed to open SQLite database: {e}"))?;
+    conn.execute_batch("PRAGMA foreign_keys = ON;")
+        .map_err(|e| format!("Failed to configure SQLite database: {e}"))?;
     Ok(conn)
 }
 

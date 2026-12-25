@@ -6,6 +6,7 @@ import {
   deleteEnvironment as tauriDeleteEnvironment,
   deleteRequest as tauriDeleteRequest,
   getCollections,
+  getDataVersion,
   getEnvironments,
   getHistory,
   isTauri,
@@ -34,6 +35,7 @@ import {
   stripQueryFromUrl,
   syncParamsFromUrl
 } from '$lib/utils/url';
+import { createExternalChangeCheck } from '$lib/utils/externalSync';
 import type { ImportedCollectionData } from '$lib/utils/collectionImport';
 import {
   activeSettingsSection,
@@ -411,6 +413,43 @@ export async function initWorkspace() {
     console.error('Failed to initialize workspace from SQLite:', err);
     workspaceInitError.set(`Failed to load local workspace: ${message}`);
   }
+}
+
+/**
+ * Reloads collections and environments written by another process, keeping open tabs untouched.
+ * @returns {Promise<boolean>} `false` when local edits happened meanwhile and the reload must be retried.
+ */
+async function refreshExternalChanges(): Promise<boolean> {
+  if (envSaveTimers.size > 0) return false;
+  const colsBefore = get(collections);
+  const envsBefore = get(environments);
+  const [cols, envs] = await Promise.all([getCollections(), getEnvironments()]);
+  if (
+    envSaveTimers.size > 0 ||
+    get(collections) !== colsBefore ||
+    get(environments) !== envsBefore
+  ) {
+    return false;
+  }
+  collections.set(cols);
+  environments.set(envs);
+  return true;
+}
+
+/**
+ * Keeps the workspace in sync with changes made by other processes. Call before `initWorkspace`.
+ * @param {number} [intervalMs=1000] - Delay between change checks.
+ * @returns {() => void} Function that stops the checks.
+ */
+export function watchExternalChanges(intervalMs = 1000): () => void {
+  if (!isTauri()) return () => {};
+  const check = createExternalChangeCheck({
+    getVersion: getDataVersion,
+    refresh: refreshExternalChanges
+  });
+  void check();
+  const timer = setInterval(() => void check(), intervalMs);
+  return () => clearInterval(timer);
 }
 
 /**

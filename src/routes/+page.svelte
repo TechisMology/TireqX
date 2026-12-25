@@ -19,6 +19,7 @@
     initWorkspace,
     requestSaveActiveTab,
     saveModalOpen,
+    watchExternalChanges,
     workspaceInitError
   } from '$lib/stores/requests';
   import { initSettings, settingsOpen } from '$lib/stores/settings';
@@ -69,6 +70,7 @@
     desktopRuntime = isTauri();
     macOS = isMacOS();
     initSettings();
+    const stopWatching = watchExternalChanges();
     void initWorkspace();
 
     const onError = (event: ErrorEvent) => {
@@ -82,6 +84,7 @@
     window.addEventListener('unhandledrejection', onRejection);
 
     return () => {
+      stopWatching();
       window.removeEventListener('error', onError);
       window.removeEventListener('unhandledrejection', onRejection);
     };
