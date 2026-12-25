@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/TechisMology/TireqX/releases">
-    <img src="https://img.shields.io/github/v/release/TechisMology/TireqX?include_prereleases&style=flat-square&color=6366F1&label=Release" alt="Latest Release" />
+    <img src="https://img.shields.io/github/v/release/TechisMology/TireqX?include_prereleases&sort=semver&style=flat-square&color=6366F1&label=Release" alt="Latest Release" />
   </a>
   <a href="https://github.com/TechisMology/TireqX/releases">
     <img src="https://img.shields.io/github/downloads/TechisMology/TireqX/total?style=flat-square&color=16A34A&label=Downloads" alt="Total Downloads" />
