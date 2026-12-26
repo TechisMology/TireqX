@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
 export type BodyType =
@@ -179,6 +180,43 @@ export function isTauri(): boolean {
 export async function getCollections(): Promise<CollectionWithRequests[]> {
   if (!isTauri()) return [];
   return invoke<CollectionWithRequests[]>('get_collections');
+}
+
+export type BridgeEventName = 'external-change' | 'open-request' | 'send-request';
+
+export interface BridgeSendOutcome {
+  /** Reason no response was received, or `null` on success. */
+  error: string | null;
+  response: HttpResponsePayload | null;
+  environment: string | null;
+  testResults: Array<{ name: string; passed: boolean; error: string | null }>;
+  testError: string | null;
+}
+
+/**
+ * Returns the outcome of a bridged send to the waiting MCP tool.
+ * @param {number} callId - Call ID from the `send-request` event.
+ * @param {BridgeSendOutcome} outcome - What the request tab shows after sending.
+ * @returns {Promise<void>}
+ */
+export async function completeBridgeSend(callId: number, outcome: BridgeSendOutcome): Promise<void> {
+  return invoke('complete_bridge_send', { callId, outcome });
+}
+
+/**
+ * Subscribes to an event the backend emits after a bridged MCP tool ran in this app.
+ * @param {BridgeEventName} name - Event name.
+ * @param {(payload: T) => void} handler - Called with the event payload.
+ * @returns {() => void} Function that ends the subscription.
+ */
+export function onBackendEvent<T>(
+  name: BridgeEventName,
+  handler: (payload: T) => void
+): () => void {
+  if (!isTauri()) return () => {};
+  const unlisten = listen<T>(name, (event) => handler(event.payload));
+  unlisten.catch((err) => console.error(`Failed to subscribe to ${name}:`, err));
+  return () => void unlisten.then((stop) => stop()).catch(() => {});
 }
 
 /**

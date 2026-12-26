@@ -39,20 +39,7 @@ impl SecretCipher {
         let key_path = app_data_dir.join(KEY_FILE_NAME);
         if key_path.exists() {
             restrict_permissions(&key_path, false);
-            let encoded = fs::read_to_string(&key_path)
-                .map_err(|e| format!("Failed to read encryption key: {e}"))?;
-            let decoded = BASE64_STANDARD
-                .decode(encoded.trim())
-                .map_err(|e| format!("Invalid encryption key encoding: {e}"))?;
-            if decoded.len() != KEY_LEN {
-                return Err(format!(
-                    "Invalid encryption key length: expected {KEY_LEN} bytes, got {}",
-                    decoded.len()
-                ));
-            }
-            let mut key_bytes = [0u8; KEY_LEN];
-            key_bytes.copy_from_slice(&decoded);
-            return Ok(Self { key_bytes });
+            return Self::load_existing(app_data_dir);
         }
 
         let rng = SystemRandom::new();
@@ -65,6 +52,25 @@ impl SecretCipher {
             .map_err(|e| format!("Failed to persist encryption key: {e}"))?;
         restrict_permissions(&key_path, false);
 
+        Ok(Self { key_bytes })
+    }
+
+    /// Loads the existing master key without ever creating one, so read-only callers cannot replace a missing key.
+    pub fn load_existing(app_data_dir: &Path) -> Result<Self, String> {
+        let key_path = app_data_dir.join(KEY_FILE_NAME);
+        let encoded = fs::read_to_string(&key_path)
+            .map_err(|e| format!("Failed to read encryption key: {e}"))?;
+        let decoded = BASE64_STANDARD
+            .decode(encoded.trim())
+            .map_err(|e| format!("Invalid encryption key encoding: {e}"))?;
+        if decoded.len() != KEY_LEN {
+            return Err(format!(
+                "Invalid encryption key length: expected {KEY_LEN} bytes, got {}",
+                decoded.len()
+            ));
+        }
+        let mut key_bytes = [0u8; KEY_LEN];
+        key_bytes.copy_from_slice(&decoded);
         Ok(Self { key_bytes })
     }
 

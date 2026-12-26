@@ -1,6 +1,7 @@
 import { writable, derived, get } from 'svelte/store';
 import {
   clearHistory as tauriClearHistory,
+  completeBridgeSend,
   createCollection as tauriCreateCollection,
   deleteCollection as tauriDeleteCollection,
   deleteEnvironment as tauriDeleteEnvironment,
@@ -9,6 +10,7 @@ import {
   getEnvironments,
   getHistory,
   isTauri,
+  onBackendEvent,
   renameCollection as tauriRenameCollection,
   renameRequest as tauriRenameRequest,
   saveEnvironment as tauriSaveEnvironment,
@@ -19,6 +21,7 @@ import {
   type AuthType,
   type BinaryFilePayload,
   type BodyType,
+  type BridgeSendOutcome,
   type CollectionWithRequests,
   type EnvironmentItem,
   type EnvironmentVar,
@@ -411,6 +414,127 @@ export async function initWorkspace() {
     console.error('Failed to initialize workspace from SQLite:', err);
     workspaceInitError.set(`Failed to load local workspace: ${message}`);
   }
+}
+
+/**
+ * Reloads collections and environments written by a bridged MCP tool, keeping open tabs untouched.
+ * @returns {Promise<boolean>} `false` when local edits happened meanwhile and the reload must be retried.
+ */
+async function refreshExternalChanges(): Promise<boolean> {
+  if (envSaveTimers.size > 0) return false;
+  const colsBefore = get(collections);
+  const envsBefore = get(environments);
+  const [cols, envs] = await Promise.all([getCollections(), getEnvironments()]);
+  if (
+    envSaveTimers.size > 0 ||
+    get(collections) !== colsBefore ||
+    get(environments) !== envsBefore
+  ) {
+    return false;
+  }
+  collections.set(cols);
+  environments.set(envs);
+  return true;
+}
+
+/**
+ * Applies a bridged change, waiting briefly while local edits are still being saved.
+ * @returns {Promise<void>}
+ */
+async function applyExternalChange(): Promise<void> {
+  try {
+    for (let attempt = 0; attempt < 10; attempt++) {
+      if (await refreshExternalChanges()) return;
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+    console.warn('Skipped a bridge update because local edits were still in progress.');
+  } catch (err) {
+    console.error('Failed to apply a bridge update:', err);
+  }
+}
+
+/**
+ * Updates the workspace when MCP tools run in this app through the bridge.
+ * @returns {() => void} Function that ends the subscriptions.
+ */
+export function listenToBridge(): () => void {
+  const stopChange = onBackendEvent('external-change', () => void applyExternalChange());
+  const stopOpen = onBackendEvent<string>('open-request', (id) => {
+    openSavedRequestById(id).catch((err) =>
+      console.error('Failed to open request from the bridge:', err)
+    );
+  });
+  const stopSend = onBackendEvent<{ callId: number; requestId: string }>(
+    'send-request',
+    ({ callId, requestId }) => {
+      sendSavedRequest(requestId)
+        .catch((err) => failedSend(err instanceof Error ? err.message : String(err)))
+        .then((outcome) => completeBridgeSend(callId, outcome))
+        .catch((err) => console.error('Failed to answer the bridge:', err));
+    }
+  );
+  return () => {
+    stopChange();
+    stopOpen();
+    stopSend();
+  };
+}
+
+/**
+ * Opens a saved request in a tab, reading SQLite when the sidebar has not caught up yet.
+ * @param {string} id - Saved request ID.
+ * @returns {Promise<void>}
+ */
+async function openSavedRequestById(id: string): Promise<void> {
+  const find = (cols: CollectionWithRequests[]) =>
+    cols.flatMap((col) => col.requests).find((req) => req.id === id);
+  const req = find(get(collections)) ?? find(await getCollections());
+  if (!req) throw new Error('The request no longer exists in TireqX.');
+  openRequestInTab(req);
+}
+
+/**
+ * Builds the outcome of a bridged send that produced no response.
+ * @param {string} error - Reason shown to the agent.
+ * @returns {BridgeSendOutcome} Outcome without a response.
+ */
+function failedSend(error: string): BridgeSendOutcome {
+  return {
+    error,
+    response: null,
+    environment: get(activeEnvironment)?.name ?? null,
+    testResults: [],
+    testError: null
+  };
+}
+
+/**
+ * Opens a saved request and sends it exactly as the Send button does.
+ * Tabs with unsaved edits are refused, since the agent only knows the saved version.
+ * @param {string} id - Saved request ID.
+ * @returns {Promise<BridgeSendOutcome>} What the tab shows after sending.
+ */
+async function sendSavedRequest(id: string): Promise<BridgeSendOutcome> {
+  await openSavedRequestById(id);
+  const tab = get(activeTab);
+  if (!tab || tab.savedRequestId !== id) return failedSend('The request tab could not be opened.');
+  if (tab.isSending) return failedSend('This request is already being sent.');
+  if (tab.isDirty) {
+    return failedSend('Not sent: this request has unsaved edits in TireqX. Ask the user to save it first.');
+  }
+
+  await sendActiveRequest();
+
+  const sent = get(requestTabs).find((t) => t.id === tab.id);
+  if (!sent) return failedSend('The tab was closed before the result could be read.');
+  if (sent.error) return failedSend(sent.error);
+  return {
+    error: null,
+    response: sent.response,
+    environment: get(activeEnvironment)?.name ?? null,
+    testResults: sent.testResults.map(({ name, passed, error }) => ({ name, passed, error })),
+    testError: sent.testError
+  };
 }
 
 /**

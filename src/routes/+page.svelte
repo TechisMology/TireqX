@@ -17,6 +17,7 @@
     flushPendingEnvironmentSaves,
     focusCollectionsSearch,
     initWorkspace,
+    listenToBridge,
     requestSaveActiveTab,
     saveModalOpen,
     workspaceInitError
@@ -69,6 +70,7 @@
     desktopRuntime = isTauri();
     macOS = isMacOS();
     initSettings();
+    const stopBridge = listenToBridge();
     void initWorkspace();
 
     const onError = (event: ErrorEvent) => {
@@ -82,6 +84,7 @@
     window.addEventListener('unhandledrejection', onRejection);
 
     return () => {
+      stopBridge();
       window.removeEventListener('error', onError);
       window.removeEventListener('unhandledrejection', onRejection);
     };
