@@ -54,7 +54,7 @@ Setiap rilis dilengkapi `SHA256SUMS.txt` untuk memastikan integritas file sebelu
 sha256sum -c SHA256SUMS.txt
 ```
 
-> **Catatan Windows & macOS:** Build beta awal belum menggunakan sertifikat *code-signing*. Di Windows pilih **More info → Run anyway** pada SmartScreen; di macOS izinkan aplikasi lewat **System Settings → Privacy & Security** (atau `xattr -cr /Applications/TireqX.app`).
+> **Catatan Windows & macOS:** Build beta awal belum menggunakan sertifikat *code-signing*. Di Windows pilih **More info → Run anyway** pada SmartScreen; di macOS tarik TireqX ke **Applications**, buka sekali, lalu pilih **System Settings → Privacy & Security → Open Anyway** (atau jalankan `xattr -dr com.apple.quarantine /Applications/TireqX.app`).
 
 ---
 
