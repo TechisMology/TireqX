@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <em>Built for speed and privacy. Keep your collections and secrets encrypted on your own machine, import Postman v2.1 collections effortlessly, and work offline with zero cloud account required.</em>
+  <em>Built for speed and privacy. Keep your collections, environments, cookies, and secrets encrypted on your own machine, migrate effortlessly from Postman or cURL, and work 100% offline with zero cloud account required.</em>
 </p>
 
 <p align="center">
@@ -29,6 +29,8 @@
   <a href="https://github.com/TechisMology/TireqX/releases"><strong>Download Latest Release</strong></a>
   &nbsp;·&nbsp;
   <a href="./docs/README.md">Documentation</a>
+  &nbsp;·&nbsp;
+  <a href="./docs/mcp.md">MCP Server</a>
   &nbsp;·&nbsp;
   <a href="https://github.com/TechisMology/TireqX/issues">Report Bug</a>
 </p>
@@ -60,27 +62,37 @@ sha256sum -c SHA256SUMS.txt
 
 ## Kenapa TireqX?
 
-- **Ringan & Cepat:** Aplikasi desktop native yang hemat memori dan langsung siap digunakan tanpa *bloat* atau proses sinkronisasi berat di latar belakang.
-- **100% Local-First & Privat:** Tanpa login dan tanpa cloud. Seluruh koleksi, environment, dan riwayat tersimpan lokal di perangkat Anda dengan enkripsi **AES-256-GCM** untuk kredensial Auth & variabel Environment, pembatasan hak akses file (`0700`/`0600`), serta redaksi rahasia otomatis di riwayat.
-- **Mudah Migrasi dari Postman:** Mendukung impor & ekspor **Postman Collection v2.1** (termasuk script `prerequest` & `test`) serta kompatibilitas penuh script **`pm.*`** di samping API bawaan **`tq.*`**.
+- **Ringan, Cepat, & 100% Offline:** Aplikasi desktop native yang hemat memori dengan font lokal terbundel, langsung siap digunakan tanpa *bloat* atau koneksi internet.
+- **100% Local-First & Privat:** Tanpa login dan tanpa cloud. Seluruh koleksi, environment, cookie, dan riwayat tersimpan lokal di perangkat Anda dengan enkripsi **AES-256-GCM** untuk kredensial Auth, variabel Environment/Globals, dan Cookie Jar, izin file ketat (`0700`/`0600`), serta redaksi rahasia otomatis di riwayat.
+- **Mudah Migrasi dari Postman & cURL:** Mendukung impor & ekspor **Postman Collection v2.1** (beserta nested folders dan script `prerequest`/`test`), **Postman Environment/Globals JSON**, **Import cURL** (paste langsung ke URL bar maupun modal Import), serta kompatibilitas penuh script **`pm.*`** di samping API bawaan **`tq.*`**.
+- **Siap untuk AI Workflow (Built-in MCP Server):** Hubungkan asisten AI lokal (Claude Desktop, Cursor, dll.) langsung ke workspace TireqX secara aman dengan kontrol langsung dari menu **Settings → MCP Server**.
 
 ---
 
 ## Fitur Utama
 
 - **HTTP Client Lengkap:** Mendukung `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`, HTTP/2, dekompresi otomatis (`gzip`, `deflate`, `brotli`), kontrol SSL verification, redirect policy, timeout, dan custom `User-Agent`.
-- **Request Builder Produktif:**
-  - Multi-tab workspace dengan sinkronisasi dua arah **URL ↔ Query Params**.
+- **Request Builder Produktif & Import cURL:**
+  - Multi-tab workspace (otomatis memulihkan tab terakhir & ukuran window) dengan sinkronisasi dua arah **URL ↔ Query Params**.
+  - **Import cURL Instan:** Tempel perintah `curl` langsung ke URL bar atau lewat modal Import untuk otomatis mengisi method, URL, headers, auth, dan body.
   - **Body:** `none`, `JSON` (validasi + Beautify), `form-data` (Text & File upload), `x-www-form-urlencoded`, `raw` (Text/XML/HTML/JS), dan `binary`.
   - **Authorization:** `No Auth`, `Bearer Token`, `Basic Auth`, dan `API Key` (`Header` / `Query`).
   - **Per-Request Settings:** Override timeout, SSL, redirect, User-Agent, dan pencatatan history khusus per request.
   - **Aksi Cepat:** `Save As...`, `Copy as cURL`, `Copy Resolved URL`, `Clear Response`, dan `Reset Request`.
+- **Cookie Jar Otomatis & Manage Cookies:** Menyimpan cookie dari header `Set-Cookie` secara terenkripsi dan mengirimkannya kembali otomatis ke domain/path yang sesuai, lengkap dengan modal **Manage Cookies** (lihat, tambah, edit, hapus per domain).
+- **Collections dengan Nested Folders:** Mendukung struktur **folder bersarang multi-level**, CRUD lengkap, shortcut pencarian cepat `Ctrl/Cmd+K`, serta impor & ekspor **TireqX JSON** dan **Postman v2.1** dengan mempertahankan hierarki folder.
+- **Environments, Global Variables, & Secret Masking:**
+  - Editor variabel penuh, **Global Variables** (selalu aktif di semua request dengan override otomatis oleh Environment aktif), dan penanda variabel **Secret** (tersamar secara default dengan tombol lihat/sembunyikan).
+  - Autocomplete **`{{variable}}`** di seluruh input request (nilai *Secret* otomatis tersamar).
+  - **Import & Export Environments** format **TireqX JSON** dan **Postman Environment/Globals JSON**, dengan opsi keamanan otomatis mengosongkan nilai *Secret* saat ekspor template.
 - **Scripting & Automated Tests:**
   - **Pre-request Script** & **Tests (Post-response)** (`tq.test`, Chai-style `tq.expect`, `tq.response`, `tq.env`, `tq.vars`, dukungan `async/await` & alias `pm.*`).
   - Dilengkapi **JS IntelliSense bawaan (`Ctrl+Space`)**, snippet siap pakai, dan tombol **Run Script / Run Tests**.
-- **Environments & Autocomplete `{{variable}}`:** Editor variabel penuh di halaman utama, pergantian environment cepat, substitusi otomatis, dan popup suggestion saat mengetik `{{`.
-- **Collections & Pencarian Cepat:** CRUD collection/request, shortcut pencarian `Ctrl/Cmd+K`, serta impor & ekspor format **Postman v2.1** dan **TireqX JSON**.
-- **Response Inspector:** JSON viewer interaktif (lipat/buka object & array, syntax highlighting, line numbers, line wrap), **Headers**, parser `Set-Cookie` di **Cookies**, **Timeline** (TTFB vs Download & rincian ukuran), dan **Test Results**.
+- **Response Inspector & Pencarian (`Ctrl/Cmd+F`):**
+  - JSON viewer interaktif dengan syntax highlighting, fold/unfold (`Ctrl/Cmd+Shift+]` Expand All, `Ctrl/Cmd+Shift+[` Collapse All), line numbers, dan line wrap.
+  - **Pencarian di Response (`Ctrl/Cmd+F`):** Highlight kata kunci, mode *case-sensitive* (`Aa`), navigasi *Next/Prev* (`Enter` / `Shift+Enter`), dan auto-expand blok JSON yang terlipat.
+  - Tab **Headers**, parser `Set-Cookie` di **Cookies**, **Timeline** (TTFB vs Download & rincian ukuran), dan **Test Results**.
+- **Built-in MCP Server:** Integrasi AI agent (mode **Live Bridge** & **Direct**), *append-only*, redaksi kredensial otomatis, dan konfigurasi 1-klik dari **Settings → MCP Server**.
 - **Tema & Tampilan Modern:** Dukungan tema **System / Light / Dark** dengan titlebar minimalis yang menyatu rapi di Linux, macOS, dan Windows.
 
 ---
@@ -94,8 +106,9 @@ Detail teknis (*tech stack*, arsitektur kode, panduan build dari source, testing
 | [docs/README.md](./docs/README.md) | Indeks utama & ringkasan fitur |
 | [docs/usage.md](./docs/usage.md) | Panduan penggunaan seluruh fitur & daftar keyboard shortcuts |
 | [docs/scripting.md](./docs/scripting.md) | Panduan Pre-request Script & Tests (`tq.*` & kompatibilitas `pm.*`) |
-| [docs/compatibility.md](./docs/compatibility.md) | Dukungan OS, protokol HTTP, & kompatibilitas Postman Collection v2.1 |
-| [docs/scope.md](./docs/scope.md) | Cakupan fitur saat ini & roadmap pengembangan |
+| [docs/mcp.md](./docs/mcp.md) | Panduan integrasi MCP Server untuk AI agent (Claude Desktop, Cursor, dll.) |
+| [docs/compatibility.md](./docs/compatibility.md) | Dukungan OS, protokol HTTP, & kompatibilitas Postman v2.1 / Environment |
+| [docs/scope.md](./docs/scope.md) | Cakupan fitur saat ini & batasan ruang lingkup proyek |
 | [docs/getting-started.md](./docs/getting-started.md) | Prasyarat, menjalankan dev mode, build produksi (termasuk Arch Linux), & testing |
 | [docs/architecture.md](./docs/architecture.md) | Tech stack, struktur direktori, inventaris file, alur IPC, & skema database |
 

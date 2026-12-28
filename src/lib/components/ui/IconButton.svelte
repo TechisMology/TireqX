@@ -7,6 +7,7 @@
   export let ariaLabel: string | undefined = undefined;
   export let variant: 'ghost' | 'outline' | 'primary' = 'ghost';
   export let className: string = '';
+  export let disabled: boolean = false;
 
   const variantClasses: Record<typeof variant, string> = {
     ghost: 'btn-icon',
@@ -19,8 +20,9 @@
   type="button"
   on:click
   {title}
+  {disabled}
   aria-label={ariaLabel ?? title}
-  class="{variantClasses[variant]} {className}"
+  class="{variantClasses[variant]} disabled:opacity-40 disabled:pointer-events-none {className}"
 >
   <Icon name={icon} {size} />
 </button>

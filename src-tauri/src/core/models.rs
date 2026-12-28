@@ -144,11 +144,28 @@ pub struct RequestSettings {
     pub save_history: Option<bool>,
 }
 
+/// Nested folder inside a collection supporting arbitrary multi-level hierarchy via `parent_id`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderItem {
+    pub id: String,
+    pub collection_id: String,
+    #[serde(default)]
+    pub parent_id: Option<String>,
+    pub name: String,
+    #[serde(default)]
+    pub sort_order: i64,
+    #[serde(default)]
+    pub created_at: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RequestItem {
     pub id: String,
     pub collection_id: String,
+    #[serde(default)]
+    pub folder_id: Option<String>,
     pub name: String,
     pub method: String,
     pub url: String,
@@ -189,6 +206,8 @@ pub struct CollectionWithRequests {
     pub name: String,
     pub sort_order: i64,
     pub created_at: i64,
+    #[serde(default)]
+    pub folders: Vec<FolderItem>,
     pub requests: Vec<RequestItem>,
 }
 
@@ -199,6 +218,8 @@ pub struct EnvironmentVar {
     pub enabled: bool,
     pub key: String,
     pub value: String,
+    #[serde(default)]
+    pub secret: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -211,6 +232,37 @@ pub struct EnvironmentItem {
     pub is_active: bool,
     #[serde(default)]
     pub updated_at: i64,
+}
+
+/// Persistent HTTP cookie stored in the local Cookie Jar (value encrypted at rest in SQLite).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CookieItem {
+    #[serde(default)]
+    pub id: String,
+    pub domain: String,
+    #[serde(default = "default_cookie_path")]
+    pub path: String,
+    pub name: String,
+    #[serde(default)]
+    pub value: String,
+    #[serde(default)]
+    pub expires_at: Option<i64>,
+    #[serde(default)]
+    pub secure: bool,
+    #[serde(default)]
+    pub http_only: bool,
+    #[serde(default)]
+    pub same_site: String,
+    #[serde(default = "default_true")]
+    pub host_only: bool,
+    #[serde(default)]
+    pub updated_at: i64,
+}
+
+/// Returns the default cookie path (`"/"`).
+fn default_cookie_path() -> String {
+    "/".to_string()
 }
 
 /// Returns `true` as the default boolean value for serde fields.

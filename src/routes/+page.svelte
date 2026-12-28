@@ -13,11 +13,14 @@
   import Icon from '$lib/components/ui/Icon.svelte';
   import {
     activeTab,
+    addRequestTab,
     editingEnvironment,
+    editingGlobals,
     flushPendingEnvironmentSaves,
     focusCollectionsSearch,
     initWorkspace,
     listenToBridge,
+    persistWorkspaceSessionNow,
     requestSaveActiveTab,
     saveModalOpen,
     workspaceInitError
@@ -82,29 +85,36 @@
 
     window.addEventListener('error', onError);
     window.addEventListener('unhandledrejection', onRejection);
+    window.addEventListener('beforeunload', persistWorkspaceSessionNow);
 
     return () => {
+      persistWorkspaceSessionNow();
       stopBridge();
       window.removeEventListener('error', onError);
       window.removeEventListener('unhandledrejection', onRejection);
+      window.removeEventListener('beforeunload', persistWorkspaceSessionNow);
     };
   });
 
   $: windowTitle = $settingsOpen
     ? 'Settings — TireqX'
-    : $editingEnvironment
-      ? `${$editingEnvironment.name} (Environment) — TireqX`
-      : $activeTab
-        ? `${$activeTab.isDirty ? '• ' : ''}${$activeTab.name} — TireqX`
-        : 'TireqX';
+    : $editingGlobals
+      ? 'Globals (Variables) — TireqX'
+      : $editingEnvironment
+        ? `${$editingEnvironment.name} (Environment) — TireqX`
+        : $activeTab
+          ? `${$activeTab.isDirty ? '• ' : ''}${$activeTab.name} — TireqX`
+          : 'TireqX';
 
   $: titlebarSubtitle = $settingsOpen
     ? 'Settings'
-    : $editingEnvironment
-      ? $editingEnvironment.name
-      : $activeTab
-        ? `${$activeTab.isDirty ? '• ' : ''}${$activeTab.name}`
-        : '';
+    : $editingGlobals
+      ? 'Globals'
+      : $editingEnvironment
+        ? $editingEnvironment.name
+        : $activeTab
+          ? `${$activeTab.isDirty ? '• ' : ''}${$activeTab.name}`
+          : '';
 
   $: if (typeof window !== 'undefined') {
     void setWindowTitle(windowTitle);
@@ -124,8 +134,8 @@
       if ($settingsOpen) {
         return;
       }
-      if ($editingEnvironment) {
-        const envName = $editingEnvironment.name;
+      if ($editingGlobals || $editingEnvironment) {
+        const envName = $editingGlobals ? 'Globals' : $editingEnvironment!.name;
         void flushPendingEnvironmentSaves().then(() => {
           showToast({
             title: `Saved "${envName}"`,
@@ -140,6 +150,11 @@
       e.preventDefault();
       if (!$saveModalOpen) {
         focusCollectionsSearch();
+      }
+    } else if (key === 'n') {
+      e.preventDefault();
+      if (!$saveModalOpen) {
+        addRequestTab();
       }
     }
   }
@@ -187,7 +202,7 @@
       <RequestTabs />
       {#if $settingsOpen}
         <SettingsView />
-      {:else if $editingEnvironment}
+      {:else if $editingEnvironment || $editingGlobals}
         <EnvironmentEditor />
       {:else}
         <UrlBar />

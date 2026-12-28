@@ -7,9 +7,8 @@ use tireqx_lib::crypto::SecretCipher;
 use tireqx_lib::db::{db_file_name, init_db, next_id, open_db_read_only};
 use tireqx_lib::mcp::{
     build_request, is_placeholder_only, parse_options, redact_json, redact_response_json,
-    redact_url, redact_value,
-    CreateEnvironmentParams, EnsureCollectionParams, GetRequestParams, SaveRequestParams,
-    TireqxMcp, APP_IDENTIFIER,
+    redact_response_text, redact_url, redact_value, CreateEnvironmentParams,
+    EnsureCollectionParams, GetRequestParams, SaveRequestParams, TireqxMcp, APP_IDENTIFIER,
 };
 
 /// Returns a unique temporary directory path for one test.
@@ -126,6 +125,18 @@ fn redact_response_json_hides_only_credentials() {
     assert_eq!(redact_response_json(&input, false), expected);
 }
 
+/// Ensures JWTs and literal Bearer tokens inside non-JSON text responses are redacted while placeholders stay readable.
+#[test]
+fn redact_response_text_hides_jwts_and_literal_bearer_tokens() {
+    let raw = "<html>Auth: Bearer secret_abc_123, JWT: eyJhbGciOiJIUzI1NiJ9.eyJ1c2VyIjoiMSJ9.sig_xyz, ok: Bearer {{token}}</html>";
+    let redacted = redact_response_text(raw);
+    assert!(!redacted.contains("secret_abc_123"), "{redacted}");
+    assert!(!redacted.contains("eyJhbGci"), "{redacted}");
+    assert!(redacted.contains("Bearer [REDACTED]"), "{redacted}");
+    assert!(redacted.contains("JWT: [REDACTED]"), "{redacted}");
+    assert!(redacted.contains("Bearer {{token}}"), "{redacted}");
+}
+
 /// Ensures no tool leaks a stored secret while names, structure, and placeholders remain available.
 #[test]
 fn tools_never_expose_secrets() {
@@ -200,6 +211,11 @@ fn create_environment_adds_inactive_encrypted_environment() {
     )
     .unwrap();
     assert_eq!(created["name"], "Local");
+    assert!(
+        created["id"].as_str().unwrap().starts_with("env-mcp"),
+        "expected process-isolated env id, got {}",
+        created["id"]
+    );
     assert_eq!(created["isActive"], false);
     assert_eq!(created["variables"][0]["hasValue"], true);
     assert_eq!(created["variables"][1]["hasValue"], false);

@@ -1,10 +1,11 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { activeEnvironment } from '$lib/stores/requests';
+  import { activeEnvironment, globalVariables } from '$lib/stores/requests';
   import {
     extractVariableTrigger,
     filterEnvironmentVariables,
     insertVariableSuggestion,
+    mergeScopedVariables,
     type VariableTrigger
   } from '$lib/utils/variables';
 
@@ -24,7 +25,7 @@
   let menuLeft = 0;
   let menuWidth = 260;
 
-  $: envVars = $activeEnvironment?.variables ?? [];
+  $: envVars = mergeScopedVariables($globalVariables, $activeEnvironment?.variables ?? []);
   $: suggestions = trigger ? filterEnvironmentVariables(envVars, trigger.query) : [];
   $: if (activeIndex >= suggestions.length) {
     activeIndex = 0;
@@ -189,18 +190,22 @@
   >
     <div class="var-suggest-header">
       <span>Variables</span>
-      <span class="truncate max-w-[140px]">
-        {$activeEnvironment ? $activeEnvironment.name : 'No Environment'}
+      <span class="truncate max-w-[160px]">
+        {$activeEnvironment
+          ? `${$activeEnvironment.name}${$globalVariables.some((v) => v.enabled && v.key.trim()) ? ' + Globals' : ''}`
+          : $globalVariables.some((v) => v.enabled && v.key.trim())
+            ? 'Globals'
+            : 'No Environment'}
       </span>
     </div>
 
-    {#if !$activeEnvironment}
+    {#if envVars.length === 0}
       <div class="px-2.5 py-2 text-[11px] text-text-muted">
-        Select an active environment to see variables.
+        Select an active environment or add Global variables to use placeholders.
       </div>
     {:else if suggestions.length === 0}
       <div class="px-2.5 py-2 text-[11px] text-text-muted">
-        No matching variables in "{$activeEnvironment.name}".
+        No matching variables found.
       </div>
     {:else}
       {#each suggestions as item, idx (item.id)}
@@ -212,8 +217,17 @@
           on:mousedown|preventDefault={() => void applySuggestion(item.key)}
           class="var-suggest-item {idx === activeIndex ? 'var-suggest-item-active' : ''}"
         >
-          <span class="var-suggest-token">{'{{'}{item.key.trim()}{'}}'}</span>
-          <span class="var-suggest-val">{item.value || '(empty)'}</span>
+          <span class="flex items-center gap-1.5 min-w-0 shrink-0">
+            <span class="var-suggest-token">{'{{'}{item.key.trim()}{'}}'}</span>
+            {#if item.scope === 'global'}
+              <span class="text-[9px] uppercase tracking-wider px-1 py-0.5 rounded bg-bg-surface-subtle text-text-muted">
+                Global
+              </span>
+            {/if}
+          </span>
+          <span class="var-suggest-val">
+            {item.secret ? '••••••••' : (item.value || '(empty)')}
+          </span>
         </button>
       {/each}
     {/if}

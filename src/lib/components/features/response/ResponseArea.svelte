@@ -1,16 +1,24 @@
 <script lang="ts">
+  import { tick } from 'svelte';
+  import Icon from '$lib/components/ui/Icon.svelte';
   import IconButton from '$lib/components/ui/IconButton.svelte';
   import TabBar, { type TabItem } from '$lib/components/ui/TabBar.svelte';
   import EmptyState from '$lib/components/ui/EmptyState.svelte';
   import JsonViewer from '$lib/components/ui/JsonViewer.svelte';
   import { activeTab } from '$lib/stores/requests';
   import { appSettings } from '$lib/stores/settings';
-  import { parseJsonSafe } from '$lib/utils/json';
+  import { flattenJsonLines, parseJsonSafe } from '$lib/utils/json';
   import {
     formatBytes,
     getResponseSizeSummary,
     parseCookiesFromHeaders
   } from '$lib/utils/response';
+  import {
+    collectEnclosingCollapsedPaths,
+    findLineMatches,
+    formatJsonLineText,
+    splitLineSegments
+  } from '$lib/utils/responseSearch';
 
   let activeSection = 'response';
   let activeFormat: 'pretty' | 'raw' = $appSettings.defaultResponseFormat;
@@ -20,7 +28,14 @@
   let copied = false;
   let collapsedPaths: Set<string> = new Set();
   let jsonViewerRef: JsonViewer | undefined;
+  let responseViewportEl: HTMLDivElement | undefined;
   let lastResponseRef: unknown = null;
+
+  let searchOpen = false;
+  let searchQuery = '';
+  let searchCaseSensitive = false;
+  let activeMatchIndex = 0;
+  let searchInputEl: HTMLInputElement | undefined;
 
   $: if ($appSettings.defaultResponseFormat !== lastDefaultFormat) {
     lastDefaultFormat = $appSettings.defaultResponseFormat;
@@ -64,6 +79,160 @@
   $: if (res !== lastResponseRef) {
     lastResponseRef = res;
     collapsedPaths = new Set();
+    activeMatchIndex = 0;
+  }
+
+  $: jsonLines = activeFormat === 'pretty' && parsedJson.ok ? flattenJsonLines(parsedJson.value) : [];
+  $: searchableLines =
+    activeFormat === 'pretty' && parsedJson.ok
+      ? jsonLines.map(formatJsonLineText)
+      : bodyLines;
+  $: searchResult =
+    searchOpen && searchQuery
+      ? findLineMatches(searchableLines, searchQuery, searchCaseSensitive)
+      : { matches: [], byLine: new Map(), truncated: false };
+  $: totalMatches = searchResult.matches.length;
+  $: if (totalMatches === 0) {
+    activeMatchIndex = 0;
+  } else if (activeMatchIndex >= totalMatches) {
+    activeMatchIndex = 0;
+  }
+  $: effectiveActiveMatchIndex = totalMatches > 0 ? activeMatchIndex : -1;
+
+  /**
+   * Opens the response search bar, switches to the Response tab if needed, and focuses the input.
+   * @returns {Promise<void>}
+   */
+  async function openResponseSearch(): Promise<void> {
+    if (!res || isSending) return;
+    if (activeSection !== 'response') {
+      activeSection = 'response';
+    }
+    searchOpen = true;
+    await tick();
+    searchInputEl?.focus();
+    searchInputEl?.select();
+  }
+
+  /**
+   * Closes the response search bar and clears highlights.
+   * @returns {void}
+   */
+  function closeResponseSearch(): void {
+    searchOpen = false;
+  }
+
+  /**
+   * Expands any collapsed JSON containers hiding the active match and scrolls it into view.
+   * @param {number} matchIdx - Zero-based index into `searchResult.matches`.
+   * @returns {Promise<void>}
+   */
+  async function revealMatchAt(matchIdx: number): Promise<void> {
+    const match = searchResult.matches[matchIdx];
+    if (!match) return;
+
+    if (activeFormat === 'pretty' && parsedJson.ok && collapsedPaths.size > 0) {
+      const toExpand = collectEnclosingCollapsedPaths(jsonLines, match.lineIndex, collapsedPaths);
+      if (toExpand.length > 0) {
+        const next = new Set(collapsedPaths);
+        for (const p of toExpand) next.delete(p);
+        collapsedPaths = next;
+      }
+    }
+
+    await tick();
+    const activeEl = responseViewportEl?.querySelector('[data-active-match="true"]');
+    if (activeEl instanceof HTMLElement) {
+      activeEl.scrollIntoView({ block: 'center', inline: 'nearest' });
+    }
+  }
+
+  /**
+   * Moves the active search cursor forward or backward with wrap-around navigation.
+   * @param {1 | -1} delta - Direction to step (`1` for next, `-1` for previous).
+   * @returns {void}
+   */
+  function stepSearchMatch(delta: 1 | -1): void {
+    if (totalMatches === 0) return;
+    activeMatchIndex = (activeMatchIndex + delta + totalMatches) % totalMatches;
+    void revealMatchAt(activeMatchIndex);
+  }
+
+  /**
+   * Updates the search query, resets to the first match, and scrolls it into view.
+   * @param {string} nextQuery - Updated search input value.
+   * @returns {void}
+   */
+  function handleSearchInput(nextQuery: string): void {
+    searchQuery = nextQuery;
+    activeMatchIndex = 0;
+    if (nextQuery) {
+      void tick().then(() => revealMatchAt(0));
+    }
+  }
+
+  /**
+   * Toggles case-sensitive matching and re-focuses the first match.
+   * @returns {void}
+   */
+  function toggleCaseSensitive(): void {
+    searchCaseSensitive = !searchCaseSensitive;
+    activeMatchIndex = 0;
+    if (searchQuery) {
+      void tick().then(() => revealMatchAt(0));
+    }
+  }
+
+  /**
+   * Handles Enter, Shift+Enter, and Escape shortcuts inside the response search input.
+   * @param {KeyboardEvent} e - Keydown event on the search input.
+   * @returns {void}
+   */
+  function handleSearchKeydown(e: KeyboardEvent): void {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      stepSearchMatch(e.shiftKey ? -1 : 1);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      closeResponseSearch();
+    }
+  }
+
+  /**
+   * Intercepts response viewer keyboard shortcuts (`Ctrl/Cmd+F` search, `Ctrl/Cmd+Shift+]` expand all,
+   * `Ctrl/Cmd+Shift+[` collapse all, and `Esc` to close search).
+   * @param {KeyboardEvent} e - Global window keydown event.
+   * @returns {void}
+   */
+  function handleWindowKeydown(e: KeyboardEvent): void {
+    const mod = e.ctrlKey || e.metaKey;
+
+    if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
+      if (!res || isSending) return;
+      e.preventDefault();
+      void openResponseSearch();
+      return;
+    }
+
+    if (mod && e.shiftKey && !e.altKey) {
+      if (!res || isSending || activeSection !== 'response' || activeFormat !== 'pretty' || !isJson) {
+        return;
+      }
+      if (e.code === 'BracketRight' || e.key === ']' || e.key === '}') {
+        e.preventDefault();
+        jsonViewerRef?.expandAll();
+        return;
+      }
+      if (e.code === 'BracketLeft' || e.key === '[' || e.key === '{') {
+        e.preventDefault();
+        jsonViewerRef?.collapseAll();
+        return;
+      }
+    }
+
+    if (e.key === 'Escape' && searchOpen && document.activeElement !== searchInputEl) {
+      closeResponseSearch();
+    }
   }
 
   $: tabs = [
@@ -140,8 +309,10 @@
   }
 </script>
 
+<svelte:window on:keydown={handleWindowKeydown} />
+
 <div class="h-[42%] min-h-[220px] bg-bg-surface border-t border-border flex flex-col select-none">
-  <TabBar {tabs} bind:activeTab={activeSection}>
+  <TabBar {tabs} bind:activeTab={activeSection} className="!z-10">
     <svelte:fragment slot="actions">
       {#if reqError && !isSending}
         <span class="text-[12px] font-semibold text-red-500">Request Failed</span>
@@ -461,16 +632,25 @@
             size={14}
             variant="outline"
             on:click={() => jsonViewerRef?.expandAll()}
-            title="Expand All"
+            title="Expand All (Ctrl+Shift+])"
           />
           <IconButton
             icon="chevrons-down-up"
             size={14}
             variant="outline"
             on:click={() => jsonViewerRef?.collapseAll()}
-            title="Collapse All"
+            title="Collapse All (Ctrl+Shift+[)"
           />
         {/if}
+
+        <IconButton
+          icon="search"
+          size={14}
+          variant="outline"
+          on:click={() => (searchOpen ? closeResponseSearch() : void openResponseSearch())}
+          title="Find in Response (Ctrl+F)"
+          className={searchOpen ? 'text-primary border-primary' : ''}
+        />
 
         <IconButton
           icon="wrap"
@@ -483,27 +663,112 @@
       </div>
     </div>
 
-    <!-- Response Viewer -->
-    {#if activeFormat === 'pretty' && parsedJson.ok}
-      <JsonViewer
-        bind:this={jsonViewerRef}
-        bind:collapsedPaths
-        value={parsedJson.value}
-        fontSize={$appSettings.editorFontSize}
-        {wrapLines}
-      />
-    {:else}
-      <div
-        class="flex-1 overflow-auto p-3 leading-relaxed font-mono select-text bg-bg-surface"
-        style="font-size: {$appSettings.editorFontSize}px;"
-      >
-        {#each bodyLines as line, idx}
-          <div class="flex gap-4">
-            <span class="w-8 shrink-0 text-right text-text-muted select-none">{idx + 1}</span>
-            <span class="text-text-main {wrapLines ? 'whitespace-pre-wrap break-all' : 'whitespace-pre'}">{line}</span>
-          </div>
-        {/each}
+    {#if searchOpen}
+      <div class="flex flex-wrap items-center gap-2 px-4 py-1.5 border-b border-border bg-bg-main/80 shrink-0">
+        <div class="input-box flex-1 min-w-[180px] max-w-sm py-1 px-2">
+          <Icon name="search" size={13} className="text-text-muted shrink-0" />
+          <input
+            bind:this={searchInputEl}
+            type="text"
+            value={searchQuery}
+            on:input={(e) => handleSearchInput(e.currentTarget.value)}
+            on:keydown={handleSearchKeydown}
+            placeholder="Find in response..."
+            aria-label="Find in response"
+            class="input-base w-full text-[12px] font-mono"
+          />
+          {#if searchQuery}
+            <button
+              type="button"
+              on:click={() => handleSearchInput('')}
+              aria-label="Clear search"
+              class="text-text-muted hover:text-text-main cursor-pointer shrink-0"
+            >
+              <Icon name="x" size={12} />
+            </button>
+          {/if}
+        </div>
+
+        <button
+          type="button"
+          on:click={toggleCaseSensitive}
+          title="Match case"
+          aria-pressed={searchCaseSensitive}
+          class="btn-chip py-0.5 px-2 font-mono text-[11px] {searchCaseSensitive
+            ? 'border-primary/50 bg-primary-subtle text-primary'
+            : 'text-text-secondary'}"
+        >
+          Aa
+        </button>
+
+        <span class="text-[11px] font-mono min-w-[64px] text-center {searchQuery && totalMatches === 0 ? 'text-red-500' : 'text-text-muted'}">
+          {#if !searchQuery}
+            0 / 0
+          {:else if totalMatches === 0}
+            No matches
+          {:else}
+            {activeMatchIndex + 1} / {totalMatches}{searchResult.truncated ? '+' : ''}
+          {/if}
+        </span>
+
+        <div class="flex items-center gap-1">
+          <IconButton
+            icon="chevron-up"
+            size={13}
+            variant="outline"
+            on:click={() => stepSearchMatch(-1)}
+            title="Previous match (Shift+Enter)"
+            disabled={totalMatches === 0}
+          />
+          <IconButton
+            icon="chevron-down"
+            size={13}
+            variant="outline"
+            on:click={() => stepSearchMatch(1)}
+            title="Next match (Enter)"
+            disabled={totalMatches === 0}
+          />
+          <IconButton
+            icon="x"
+            size={13}
+            on:click={closeResponseSearch}
+            title="Close search (Esc)"
+          />
+        </div>
       </div>
     {/if}
+
+    <!-- Response Viewer -->
+    <div bind:this={responseViewportEl} class="flex-1 flex flex-col min-h-0">
+      {#if activeFormat === 'pretty' && parsedJson.ok}
+        <JsonViewer
+          bind:this={jsonViewerRef}
+          bind:collapsedPaths
+          value={parsedJson.value}
+          lines={jsonLines}
+          matchesByLine={searchResult.byLine}
+          activeMatchIndex={effectiveActiveMatchIndex}
+          fontSize={$appSettings.editorFontSize}
+          {wrapLines}
+        />
+      {:else}
+        <div
+          class="flex-1 overflow-auto p-3 leading-relaxed font-mono select-text bg-bg-surface"
+          style="font-size: {$appSettings.editorFontSize}px;"
+        >
+          {#each bodyLines as line, idx}
+            {@const lineMatches = searchResult.byLine.get(idx)}
+            <div class="flex gap-4" data-line-index={idx}>
+              <span class="w-8 shrink-0 text-right text-text-muted select-none">{idx + 1}</span>
+              <span class="text-text-main {wrapLines ? 'whitespace-pre-wrap break-all' : 'whitespace-pre'}">
+                {#each splitLineSegments(line, lineMatches, effectiveActiveMatchIndex, 0) as seg}
+                  {#if seg.isMatch}<mark class={seg.isActive ? 'search-match-active' : 'search-match'} data-active-match={seg.isActive ? 'true' : undefined}>{seg.text}</mark>{:else}{seg.text}{/if}
+                {/each}
+              </span>
+            </div>
+          {/each}
+        </div>
+      {/if}
+    </div>
   {/if}
 </div>

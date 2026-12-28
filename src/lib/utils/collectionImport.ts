@@ -14,11 +14,21 @@ import {
 } from '$lib/stores/requests';
 import { stripQueryFromUrl, syncParamsFromUrl } from '$lib/utils/url';
 
-export type ImportedRequestDraft = Omit<RequestItem, 'id' | 'collectionId' | 'updatedAt'>;
+export interface ImportedFolderDraft {
+  tempId: string;
+  parentTempId: string | null;
+  name: string;
+  sortOrder: number;
+}
+
+export type ImportedRequestDraft = Omit<RequestItem, 'id' | 'collectionId' | 'updatedAt'> & {
+  folderTempId?: string | null;
+};
 
 export interface ImportedCollectionData {
   name: string;
   formatLabel: 'Postman v2.1' | 'TireqX JSON';
+  folders: ImportedFolderDraft[];
   requests: ImportedRequestDraft[];
 }
 
@@ -333,24 +343,36 @@ function extractPostmanEventScript(events: unknown, listen: 'prerequest' | 'test
 }
 
 /**
- * Recursively flattens Postman collection items (including nested folders) into request drafts.
+ * Recursively collects Postman collection folders and requests while preserving multi-level hierarchy.
  * @param {unknown[]} items - Postman `item` array.
- * @param {string} folderPrefix - Accumulated folder breadcrumb prefix.
- * @param {ImportedRequestDraft[]} out - Output array collecting converted request drafts.
+ * @param {string | null} parentTempId - Temporary ID of the current parent folder (`null` for root).
+ * @param {ImportedFolderDraft[]} foldersOut - Output array collecting nested folder drafts in parent-first order.
+ * @param {ImportedRequestDraft[]} requestsOut - Output array collecting converted request drafts.
  * @returns {void}
  */
 function collectPostmanItems(
   items: unknown[],
-  folderPrefix: string,
-  out: ImportedRequestDraft[]
+  parentTempId: string | null,
+  foldersOut: ImportedFolderDraft[],
+  requestsOut: ImportedRequestDraft[]
 ): void {
+  let folderOrder = 0;
+
   for (const entry of items) {
     if (!entry || typeof entry !== 'object') continue;
     const obj = entry as Record<string, unknown>;
-    const rawName = typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : 'Untitled Request';
+    const rawName =
+      typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : 'Untitled Request';
 
     if (Array.isArray(obj.item)) {
-      collectPostmanItems(obj.item, `${folderPrefix}${rawName} / `, out);
+      const tempId = `imp-fld-${foldersOut.length + 1}`;
+      foldersOut.push({
+        tempId,
+        parentTempId,
+        name: rawName === 'Untitled Request' ? `Folder ${foldersOut.length + 1}` : rawName,
+        sortOrder: folderOrder++
+      });
+      collectPostmanItems(obj.item, tempId, foldersOut, requestsOut);
       continue;
     }
 
@@ -375,8 +397,10 @@ function collectPostmanItems(
     const preRequestScript = extractPostmanEventScript(obj.event, 'prerequest');
     const testScript = extractPostmanEventScript(obj.event, 'test');
 
-    out.push({
-      name: `${folderPrefix}${rawName}`,
+    requestsOut.push({
+      name: rawName,
+      folderId: null,
+      folderTempId: parentTempId,
       method: normalizeImportedMethod(req.method),
       url,
       params,
@@ -386,9 +410,44 @@ function collectPostmanItems(
       preRequestScript,
       testScript,
       settings: defaultRequestSettings(),
-      sortOrder: out.length
+      sortOrder: requestsOut.length
     });
   }
+}
+
+/**
+ * Orders imported folders so parents always appear before their children during database insertion.
+ * @param {ImportedFolderDraft[]} rawFolders - Unordered folder drafts from TireqX JSON.
+ * @returns {ImportedFolderDraft[]} Topologically ordered folder drafts.
+ */
+function orderFoldersParentFirst(rawFolders: ImportedFolderDraft[]): ImportedFolderDraft[] {
+  const remaining = [...rawFolders];
+  const placed = new Set<string>();
+  const ordered: ImportedFolderDraft[] = [];
+
+  while (remaining.length > 0) {
+    let progressed = false;
+    for (let i = 0; i < remaining.length; ) {
+      const f = remaining[i];
+      if (!f.parentTempId || placed.has(f.parentTempId)) {
+        ordered.push(f);
+        placed.add(f.tempId);
+        remaining.splice(i, 1);
+        progressed = true;
+      } else {
+        i++;
+      }
+    }
+    if (!progressed) {
+      // Fallback for broken/cyclic parent references: attach remaining folders at root.
+      for (const orphan of remaining) {
+        ordered.push({ ...orphan, parentTempId: null });
+      }
+      break;
+    }
+  }
+
+  return ordered;
 }
 
 /**
@@ -420,50 +479,73 @@ export function parseCollectionImport(rawJson: string): ImportedCollectionData {
     const col = root.collection as Record<string, unknown>;
     const name =
       typeof col.name === 'string' && col.name.trim() ? col.name.trim() : 'Imported Collection';
+    const rawFolders = Array.isArray(col.folders) ? col.folders : [];
+    const folderDrafts: ImportedFolderDraft[] = orderFoldersParentFirst(
+      rawFolders
+        .filter((f): f is Record<string, unknown> => f !== null && typeof f === 'object')
+        .map((f, idx) => ({
+          tempId:
+            typeof f.id === 'string' && f.id.trim() ? f.id.trim() : `imp-fld-${idx + 1}`,
+          parentTempId:
+            typeof f.parentId === 'string' && f.parentId.trim() ? f.parentId.trim() : null,
+          name:
+            typeof f.name === 'string' && f.name.trim() ? f.name.trim() : `Folder ${idx + 1}`,
+          sortOrder: typeof f.sortOrder === 'number' ? f.sortOrder : idx
+        }))
+    );
+    const knownFolderIds = new Set(folderDrafts.map((f) => f.tempId));
     const rawRequests = Array.isArray(col.requests) ? col.requests : [];
 
     const requests: ImportedRequestDraft[] = rawRequests
       .filter((r): r is Record<string, unknown> => r !== null && typeof r === 'object')
-      .map((r, idx) => ({
-        name:
-          typeof r.name === 'string' && r.name.trim() ? r.name.trim() : `Request ${idx + 1}`,
-        method: normalizeImportedMethod(r.method),
-        url: typeof r.url === 'string' ? r.url : '',
-        params: normalizeKeyValueRows(r.params),
-        headers: normalizeKeyValueRows(r.headers),
-        bodyType: normalizeImportedBodyType(r.bodyType),
-        bodyContent: typeof r.bodyContent === 'string' ? r.bodyContent : '',
-        rawContentType:
-          typeof r.rawContentType === 'string' && r.rawContentType.trim()
-            ? r.rawContentType
-            : 'text/plain',
-        formData: normalizeFormDataRows(r.formData),
-        urlEncoded: normalizeKeyValueRows(r.urlEncoded),
-        binaryFile:
-          r.binaryFile && typeof r.binaryFile === 'object'
-            ? {
-                fileName: String((r.binaryFile as Record<string, unknown>).fileName ?? ''),
-                mimeType: String(
-                  (r.binaryFile as Record<string, unknown>).mimeType ?? 'application/octet-stream'
-                ),
-                fileSize: Number((r.binaryFile as Record<string, unknown>).fileSize ?? 0),
-                fileBase64: String((r.binaryFile as Record<string, unknown>).fileBase64 ?? '')
-              }
-            : null,
-        auth: defaultAuthConfig(
-          r.auth && typeof r.auth === 'object' ? (r.auth as Partial<AuthConfig>) : undefined
-        ),
-        preRequestScript: typeof r.preRequestScript === 'string' ? r.preRequestScript : '',
-        testScript: typeof r.testScript === 'string' ? r.testScript : '',
-        settings: defaultRequestSettings(
-          r.settings && typeof r.settings === 'object'
-            ? (r.settings as Partial<RequestSettings>)
-            : undefined
-        ),
-        sortOrder: typeof r.sortOrder === 'number' ? r.sortOrder : idx
-      }));
+      .map((r, idx) => {
+        const rawFolderId =
+          typeof r.folderId === 'string' && knownFolderIds.has(r.folderId.trim())
+            ? r.folderId.trim()
+            : null;
+        return {
+          name:
+            typeof r.name === 'string' && r.name.trim() ? r.name.trim() : `Request ${idx + 1}`,
+          folderId: null,
+          folderTempId: rawFolderId,
+          method: normalizeImportedMethod(r.method),
+          url: typeof r.url === 'string' ? r.url : '',
+          params: normalizeKeyValueRows(r.params),
+          headers: normalizeKeyValueRows(r.headers),
+          bodyType: normalizeImportedBodyType(r.bodyType),
+          bodyContent: typeof r.bodyContent === 'string' ? r.bodyContent : '',
+          rawContentType:
+            typeof r.rawContentType === 'string' && r.rawContentType.trim()
+              ? r.rawContentType
+              : 'text/plain',
+          formData: normalizeFormDataRows(r.formData),
+          urlEncoded: normalizeKeyValueRows(r.urlEncoded),
+          binaryFile:
+            r.binaryFile && typeof r.binaryFile === 'object'
+              ? {
+                  fileName: String((r.binaryFile as Record<string, unknown>).fileName ?? ''),
+                  mimeType: String(
+                    (r.binaryFile as Record<string, unknown>).mimeType ?? 'application/octet-stream'
+                  ),
+                  fileSize: Number((r.binaryFile as Record<string, unknown>).fileSize ?? 0),
+                  fileBase64: String((r.binaryFile as Record<string, unknown>).fileBase64 ?? '')
+                }
+              : null,
+          auth: defaultAuthConfig(
+            r.auth && typeof r.auth === 'object' ? (r.auth as Partial<AuthConfig>) : undefined
+          ),
+          preRequestScript: typeof r.preRequestScript === 'string' ? r.preRequestScript : '',
+          testScript: typeof r.testScript === 'string' ? r.testScript : '',
+          settings: defaultRequestSettings(
+            r.settings && typeof r.settings === 'object'
+              ? (r.settings as Partial<RequestSettings>)
+              : undefined
+          ),
+          sortOrder: typeof r.sortOrder === 'number' ? r.sortOrder : idx
+        };
+      });
 
-    return { name, formatLabel: 'TireqX JSON', requests };
+    return { name, formatLabel: 'TireqX JSON', folders: folderDrafts, requests };
   }
 
   if (Array.isArray(root.item)) {
@@ -472,10 +554,11 @@ export function parseCollectionImport(rawJson: string): ImportedCollectionData {
       info && typeof info.name === 'string' && info.name.trim()
         ? info.name.trim()
         : 'Imported Collection';
+    const folders: ImportedFolderDraft[] = [];
     const requests: ImportedRequestDraft[] = [];
-    collectPostmanItems(root.item, '', requests);
+    collectPostmanItems(root.item, null, folders, requests);
 
-    return { name, formatLabel: 'Postman v2.1', requests };
+    return { name, formatLabel: 'Postman v2.1', folders, requests };
   }
 
   throw new Error(

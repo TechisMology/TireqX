@@ -28,6 +28,12 @@
       icon: 'shield'
     },
     {
+      id: 'mcp',
+      label: 'MCP Server',
+      description: 'AI agent bridge & config',
+      icon: 'code'
+    },
+    {
       id: 'shortcuts',
       label: 'Shortcuts',
       description: 'Keyboard shortcuts',
@@ -36,7 +42,7 @@
     {
       id: 'data',
       label: 'Data & Storage',
-      description: 'SQLite database & cleanup',
+      description: 'Local storage & cleanup',
       icon: 'database'
     }
   ];

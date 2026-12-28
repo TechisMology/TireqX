@@ -1,4 +1,4 @@
-import type { AuthConfig, CollectionWithRequests, RequestItem } from '$lib/services/tauri';
+import type { AuthConfig, CollectionWithRequests, FolderItem, RequestItem } from '$lib/services/tauri';
 import { buildUrlWithParams } from '$lib/utils/url';
 
 export type ExportFormat = 'postman-v2.1' | 'tireqx-json';
@@ -197,8 +197,37 @@ function toPostmanItem(req: RequestItem): Record<string, unknown> {
 }
 
 /**
+ * Recursively builds Postman Collection v2.1 `item` entries preserving multi-level folder hierarchy.
+ * @param {FolderItem[]} folders - All folders in the collection.
+ * @param {RequestItem[]} requests - All requests in the collection.
+ * @param {string | null} parentId - Parent folder ID (`null` for collection root).
+ * @returns {Array<Record<string, unknown>>} Nested Postman folder & request items.
+ */
+function buildPostmanTreeItems(
+  folders: FolderItem[],
+  requests: RequestItem[],
+  parentId: string | null
+): Array<Record<string, unknown>> {
+  const childFolders = folders
+    .filter((f) => (f.parentId ?? null) === parentId)
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt - b.createdAt);
+
+  const childRequests = requests
+    .filter((r) => (r.folderId ?? null) === parentId)
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.updatedAt - b.updatedAt);
+
+  const folderEntries: Array<Record<string, unknown>> = childFolders.map((folder) => ({
+    name: folder.name,
+    item: buildPostmanTreeItems(folders, requests, folder.id)
+  }));
+
+  return [...folderEntries, ...childRequests.map(toPostmanItem)];
+}
+
+/**
  * Serializes a collection and all its requests into formatted JSON in the chosen export format.
- * @param {CollectionWithRequests} collection - Collection with nested requests.
+ * Preserves multi-level nested folder hierarchies in both Postman v2.1 and TireqX JSON.
+ * @param {CollectionWithRequests} collection - Collection with nested folders and requests.
  * @param {ExportFormat} format - Target export schema (`postman-v2.1` or `tireqx-json`).
  * @returns {string} Pretty-printed JSON string ready for saving or copying.
  */
@@ -226,7 +255,7 @@ export function serializeCollectionExport(
         name: collection.name,
         schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json'
       },
-      item: collection.requests.map(toPostmanItem)
+      item: buildPostmanTreeItems(collection.folders ?? [], collection.requests, null)
     },
     null,
     2

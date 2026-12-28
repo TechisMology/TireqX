@@ -10,12 +10,14 @@
   import PreRequestEditor from './PreRequestEditor.svelte';
   import TestsEditor from './TestsEditor.svelte';
   import RequestSettingsEditor from './RequestSettingsEditor.svelte';
+  import ManageCookiesModal from './ManageCookiesModal.svelte';
   import {
     AUTH_TYPES,
     BODY_TYPES,
     activeEnvironment,
     activeTab,
     clearActiveResponse,
+    cookies,
     countActiveRequestSettings,
     isSavingTab,
     lastSavedTabId,
@@ -32,6 +34,7 @@
 
   let activeSection = 'params';
   let moreOpen = false;
+  let cookiesModalOpen = false;
   let resetModalOpen = false;
   let deleteModalOpen = false;
   let deletingRequest = false;
@@ -270,6 +273,19 @@
   <svelte:fragment slot="actions">
     <button
       type="button"
+      on:click={() => (cookiesModalOpen = true)}
+      title="Manage Cookies"
+      class="btn-chip"
+    >
+      <Icon name="cookie" size={13} className="text-text-secondary" />
+      <span>Cookies</span>
+      {#if $cookies.length > 0}
+        <span class="tab-badge">{$cookies.length}</span>
+      {/if}
+    </button>
+
+    <button
+      type="button"
       on:click={handleSave}
       disabled={$isSavingTab || !$activeTab}
       title="Save Request (Ctrl+S)"
@@ -411,6 +427,8 @@
     <RequestSettingsEditor />
   {/if}
 </div>
+
+<ManageCookiesModal bind:open={cookiesModalOpen} />
 
 <Modal bind:open={resetModalOpen} title="Reset Request">
   <p class="text-[13px] text-text-secondary leading-relaxed">

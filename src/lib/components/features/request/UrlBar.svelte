@@ -5,12 +5,15 @@
   import VariableInput from '$lib/components/ui/VariableInput.svelte';
   import {
     activeTab,
+    applyCurlToActiveTab,
     HTTP_METHODS,
     sendActiveRequest,
     updateActiveMethod,
     updateActiveUrl,
     type HttpMethod
   } from '$lib/stores/requests';
+  import { showToast } from '$lib/stores/toast';
+  import { isCurlCommand, parseCurlCommand } from '$lib/utils/curlImport';
 
   let methodOpen = false;
 
@@ -29,6 +32,30 @@
   }
 
   /**
+   * Updates the active URL or automatically parses and applies a pasted `curl` command.
+   * @param {string} value - Raw text entered or pasted into the URL bar.
+   * @returns {void}
+   */
+  function handleUrlInput(value: string): void {
+    if (isCurlCommand(value)) {
+      try {
+        const parsed = parseCurlCommand(value);
+        applyCurlToActiveTab(parsed);
+        showToast({
+          title: 'Imported from cURL',
+          message: `${parsed.method} ${parsed.url}`,
+          variant: 'success',
+          durationMs: 2500
+        });
+        return;
+      } catch {
+        // Fall through to normal URL entry while user is still typing
+      }
+    }
+    updateActiveUrl(value);
+  }
+
+  /**
    * Submits the active request when Enter is pressed inside the URL bar.
    * @param {KeyboardEvent} e - Keydown event forwarded from the URL input.
    * @returns {void}
@@ -40,7 +67,7 @@
   }
 </script>
 
-<div class="relative z-20 p-3.5 bg-bg-surface flex gap-3 border-b border-border items-center">
+<div class="relative z-[25] p-3.5 bg-bg-surface flex gap-3 border-b border-border items-center">
   <div class="flex-1 flex border border-border rounded-lg bg-bg-surface focus-within:border-primary focus-within:ring-1 focus-within:ring-primary/20 shadow-2xs transition-all h-9">
     <Dropdown bind:open={methodOpen} className="h-full" menuClass="min-w-[140px]">
       <button
@@ -72,9 +99,9 @@
 
     <VariableInput
       value={currentUrl}
-      onInput={updateActiveUrl}
+      onInput={handleUrlInput}
       onKeydown={handleKeydown}
-      placeholder="Enter request URL"
+      placeholder="Enter request URL or paste cURL"
       className="input-base flex-1 min-w-0 px-3 text-[13px] font-mono rounded-r-[7px]"
     />
   </div>

@@ -3,6 +3,8 @@
   import Modal from '$lib/components/ui/Modal.svelte';
   import MethodBadge from '$lib/components/ui/MethodBadge.svelte';
   import Icon from '$lib/components/ui/Icon.svelte';
+  import Select from '$lib/components/ui/Select.svelte';
+  import type { FolderItem } from '$lib/services/tauri';
   import {
     activeTab,
     collections,
@@ -15,10 +17,43 @@
 
   let requestName = '';
   let selectedCollectionId = '';
+  let selectedFolderId = '';
   let creatingCollection = false;
   let newCollectionName = '';
   let nameInputEl: HTMLInputElement | undefined;
   let wasOpen = false;
+
+  /**
+   * Flattens a collection's nested folders into labeled path options for the folder dropdown.
+   * @param {FolderItem[]} folders - Folders belonging to the selected collection.
+   * @returns {Array<{ id: string; label: string }>} Ordered folder options with breadcrumb paths.
+   */
+  function buildFolderOptions(folders: FolderItem[]): Array<{ id: string; label: string }> {
+    const out: Array<{ id: string; label: string }> = [];
+    const visit = (parentId: string | null, prefix: string) => {
+      const children = folders
+        .filter((f) => (f.parentId ?? null) === parentId)
+        .sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt - b.createdAt);
+      for (const f of children) {
+        const label = prefix ? `${prefix} / ${f.name}` : f.name;
+        out.push({ id: f.id, label });
+        visit(f.id, label);
+      }
+    };
+    visit(null, '');
+    return out;
+  }
+
+  $: selectedCollection = $collections.find((c) => c.id === selectedCollectionId) ?? null;
+  $: collectionSelectOptions = $collections.map((col) => ({ value: col.id, label: col.name }));
+  $: folderOptions = buildFolderOptions(selectedCollection?.folders ?? []);
+  $: folderSelectOptions = [
+    { value: '', label: 'Collection Root' },
+    ...folderOptions.map((opt) => ({ value: opt.id, label: opt.label }))
+  ];
+  $: if (selectedFolderId && !folderOptions.some((f) => f.id === selectedFolderId)) {
+    selectedFolderId = '';
+  }
 
   /**
    * Derives a clean default request name from a tab's current name or URL.
@@ -46,6 +81,7 @@
         ? `${baseName} (Copy)`
         : baseName;
     selectedCollectionId = $activeTab.collectionId ?? $collections[0]?.id ?? '';
+    selectedFolderId = $activeTab.folderId ?? '';
     creatingCollection = $collections.length === 0;
     newCollectionName = '';
 
@@ -69,14 +105,21 @@
     if (!$activeTab || $isSavingTab) return;
 
     let targetCollectionId = selectedCollectionId;
+    let targetFolderId: string | null = selectedFolderId || null;
     if (creatingCollection && newCollectionName.trim()) {
       const created = await createNewCollection(newCollectionName.trim());
       if (created) {
         targetCollectionId = created.id;
+        targetFolderId = null;
       }
     }
 
-    await saveActiveTab(requestName, targetCollectionId || undefined, $saveModalMode === 'save-as');
+    await saveActiveTab(
+      requestName,
+      targetCollectionId || undefined,
+      $saveModalMode === 'save-as',
+      targetFolderId
+    );
     saveModalMode.set('save');
     saveModalOpen.set(false);
   }
@@ -139,18 +182,28 @@
           />
         </div>
       {:else}
-        <div class="input-box">
-          <Icon name="folder" size={14} className="text-text-muted shrink-0" />
-          <select
-            id="save-request-collection"
-            bind:value={selectedCollectionId}
-            class="input-base w-full text-[13px] cursor-pointer"
-          >
-            {#each $collections as col (col.id)}
-              <option value={col.id}>{col.name}</option>
-            {/each}
-          </select>
-        </div>
+        <Select
+          id="save-request-collection"
+          bind:value={selectedCollectionId}
+          options={collectionSelectOptions}
+          icon="folder"
+          placeholder="Select collection"
+        />
+
+        {#if folderOptions.length > 0}
+          <div class="flex flex-col gap-1.5 pt-1">
+            <label for="save-request-folder" class="text-[12px] font-medium text-text-secondary">
+              Folder (optional)
+            </label>
+            <Select
+              id="save-request-folder"
+              bind:value={selectedFolderId}
+              options={folderSelectOptions}
+              icon="folder-plus"
+              placeholder="Collection Root"
+            />
+          </div>
+        {/if}
       {/if}
     </div>
   </form>

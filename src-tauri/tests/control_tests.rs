@@ -4,7 +4,11 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::{env, fs};
-use tireqx_lib::control::{control_port, start, Bridge};
+use tireqx_lib::app_window::{
+    load_mcp_bridge_config, mcp_config_file_name, save_mcp_bridge_config, McpBridgeConfig,
+    DEFAULT_MCP_BRIDGE_PORT,
+};
+use tireqx_lib::control::{control_port, start, start_server, Bridge};
 use tireqx_lib::crypto::SecretCipher;
 use tireqx_lib::db::{init_db, next_id};
 use tireqx_lib::mcp::{AppEvent, AppWindow, SendOutcome, TireqxMcp};
@@ -149,5 +153,53 @@ fn missing_app_and_taken_port_are_errors() {
     let (port, _) = start_app(&dir);
     assert!(start(&dir, port, Arc::new(|_: &str, _: Value| Ok(String::new()))).is_err());
     assert!(Bridge::new(dir.clone(), port).call("list_collections", Value::Null).is_ok());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Ensures `ControlServer::stop()` releases the listening port immediately and cleans up its token file.
+#[test]
+fn control_server_stop_releases_port_and_removes_token_file() {
+    let dir = temp_data("stop");
+    let port = free_port();
+    let handler: Arc<tireqx_lib::control::ToolHandler> =
+        Arc::new(|_: &str, _: Value| Ok("\"ok\"".to_string()));
+
+    let mut server = start_server(&dir, port, handler.clone()).unwrap();
+    let token_file = dir.join(format!(".tireqx-control-{port}.token"));
+    assert!(token_file.exists());
+    assert_eq!(Bridge::new(dir.clone(), port).call("ping", Value::Null).unwrap(), "\"ok\"");
+
+    server.stop();
+    assert!(!token_file.exists(), "token file should be deleted on stop");
+
+    // Port must be immediately re-bindable after stop().
+    let mut restarted = start_server(&dir, port, handler).unwrap();
+    assert_eq!(Bridge::new(dir.clone(), port).call("ping", Value::Null).unwrap(), "\"ok\"");
+    restarted.stop();
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Ensures MCP bridge Settings config persists safely with owner-only permissions and rejects port 0.
+#[test]
+fn mcp_bridge_config_persists_with_owner_only_permissions() {
+    let dir = temp_data("mcp-cfg");
+    assert_eq!(load_mcp_bridge_config(&dir), McpBridgeConfig::default());
+    assert_eq!(DEFAULT_MCP_BRIDGE_PORT, 9878);
+
+    let bad = McpBridgeConfig { enabled: true, port: 0, allow_write: true };
+    assert!(save_mcp_bridge_config(&dir, &bad).is_err());
+
+    let custom = McpBridgeConfig { enabled: true, port: 9912, allow_write: false };
+    save_mcp_bridge_config(&dir, &custom).unwrap();
+    assert_eq!(load_mcp_bridge_config(&dir), custom);
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join(mcp_config_file_name());
+        assert_eq!(fs::metadata(path).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+
     let _ = fs::remove_dir_all(&dir);
 }

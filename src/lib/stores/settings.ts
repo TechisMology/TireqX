@@ -1,7 +1,7 @@
 import { writable, get } from 'svelte/store';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
-export type SettingsSectionId = 'general' | 'request' | 'shortcuts' | 'data';
+export type SettingsSectionId = 'general' | 'request' | 'mcp' | 'shortcuts' | 'data';
 
 export interface AppSettings {
   theme: ThemePreference;

@@ -22,6 +22,7 @@ TireqX/
 │           └── SKILL.md                             # Skill standar pengujian & konvensi kontributor
 ├── .github/
 │   └── workflows/
+│       ├── ci.yml                                   # CI PR & push main (version:check, svelte-check, build, FE + Rust tests)
 │       └── release.yml                              # CI/CD build multi-OS (Linux/Arch/macOS/Win) + SHA256SUMS
 ├── docs/                                            # Dokumentasi proyek
 │   ├── README.md                                    # Indeks utama & ringkasan fitur TireqX
@@ -30,6 +31,7 @@ TireqX/
 │   ├── getting-started.md                           # Panduan instalasi, dev, build, & lokasi DB
 │   ├── usage.md                                     # Panduan penggunaan lengkap seluruh fitur UI
 │   ├── scripting.md                                 # Referensi API scripting tq & pm (Pre-request & Tests)
+│   ├── mcp.md                                       # Panduan penggunaan MCP server, daftar tool, & kebijakan redaksi
 │   └── architecture.md                              # Arsitektur, struktur file, IPC, & skema SQLite
 ├── packaging/
 │   └── arch/
@@ -43,9 +45,20 @@ TireqX/
 │   ├── setup/
 │   │   └── svelte-plugin.ts                         # Preload plugin kompilasi file `.svelte` saat `bun test`
 │   ├── components/
-│   │   └── MethodBadge.test.ts                      # Contoh unit test komponen Svelte (`svelte/server`)
+│   │   ├── KeyValueTable.test.ts                    # Unit test komponen KeyValueTable.svelte
+│   │   ├── MethodBadge.test.ts                      # Unit test komponen MethodBadge.svelte
+│   │   ├── ResponseArea.test.ts                     # Unit test komponen ResponseArea.svelte
+│   │   ├── TabBar.test.ts                           # Unit test komponen TabBar.svelte
+│   │   └── UrlBar.test.ts                           # Unit test komponen UrlBar.svelte
+│   ├── asyncQueue.test.ts                           # Test antrean FIFO serialisasi bridged send_request
+│   ├── collections.test.ts                          # Test roundtrip export/import Postman v2.1 & TireqX JSON (termasuk nested folders)
+│   ├── curlImport.test.ts                           # Test parser Import cURL (quotes, flags, auth, body, settings)
+│   ├── environmentTransfer.test.ts                  # Test import/export Postman Env/Globals & TireqX Env serta redaksi secret
 │   ├── json_response_curl.test.ts                   # Test json.ts, response.ts, dan curl.ts
+│   ├── mcpConfig.test.ts                            # Test generator konfigurasi MCP (Live Bridge & Direct)
+│   ├── responseSearch.test.ts                       # Test pencarian Response Viewer (Ctrl+F), segment highlight, & auto-expand JSON
 │   ├── scripts.test.ts                              # Test preRequestScript, testScript, & scriptHints
+│   ├── sessionState.test.ts                         # Test persistensi & pemulihan tab workspace terakhir
 │   ├── url.test.ts                                  # Test sinkronisasi dua arah URL ↔ Query Params
 │   └── variables.test.ts                            # Test deteksi & penyisipan autocomplete {{var}}
 ├── src/
@@ -79,12 +92,15 @@ TireqX/
 │       │   │   └── VariableInput.svelte             # Input teks dengan autocomplete variabel {{...}}
 │       │   └── features/                            # 21 komponen berbasis domain fitur
 │       │       ├── collections/
-│       │       │   ├── CollectionsPanel.svelte      # Sidebar tree collections, CRUD, & pencarian Ctrl+K
-│       │       │   ├── ExportCollectionModal.svelte # Modal ekspor Postman v2.1 / TireqX JSON
-│       │       │   └── ImportCollectionModal.svelte # Modal impor file/paste JSON + preview
+│       │       │   ├── CollectionsPanel.svelte      # Sidebar tree collections, nested folders, CRUD, & pencarian Ctrl+K
+│       │       │   ├── ExportCollectionModal.svelte # Modal ekspor Postman v2.1 / TireqX JSON (hierarki folder terjaga)
+│       │       │   ├── FolderTreeBranch.svelte      # Komponen rekursif tree multi-level subfolder & request
+│       │       │   └── ImportCollectionModal.svelte # Modal impor file/paste JSON & Paste cURL + preview
 │       │       ├── environments/
-│       │       │   ├── EnvironmentEditor.svelte     # Editor variabel environment di area utama
-│       │       │   └── EnvironmentsPanel.svelte     # Sidebar daftar environment & aktivasi cepat
+│       │       │   ├── EnvironmentEditor.svelte     # Editor variabel Environment & Globals (Secret masking + Export)
+│       │       │   ├── EnvironmentsPanel.svelte     # Sidebar Globals, daftar environment, aktivasi cepat, & Import/Export
+│       │       │   ├── ExportEnvironmentModal.svelte# Modal ekspor Postman Environment / TireqX JSON (opsi redact secret)
+│       │       │   └── ImportEnvironmentModal.svelte# Modal impor file/paste Postman Env/Globals & TireqX Env JSON
 │       │       ├── history/
 │       │       │   └── HistoryPanel.svelte          # Sidebar riwayat eksekusi HTTP dari SQLite
 │       │       ├── request/
@@ -93,6 +109,7 @@ TireqX/
 │       │       │   ├── ConfigArea.svelte            # Panel 7 tab konfigurasi request + Save & menu aksi
 │       │       │   ├── FormDataTable.svelte         # Tabel multipart form-data (Text & File Base64)
 │       │       │   ├── KeyValueTable.svelte         # Tabel key-value Params, Headers, & urlencoded
+│       │       │   ├── ManageCookiesModal.svelte    # Modal Manage Cookies (lihat, tambah, edit, hapus per domain)
 │       │       │   ├── PreRequestEditor.svelte      # Tab Pre-request Script + snippets & Run Script
 │       │       │   ├── RequestSettingsEditor.svelte # Tab Settings override per-request (Inherit/Custom)
 │       │       │   ├── RequestTabs.svelte           # Bar tab atas, pemilih Environment, & menu Workspace
@@ -112,16 +129,22 @@ TireqX/
 │       │   ├── requests.ts                          # State utama workspace (tabs, collections, envs, history)
 │       │   ├── settings.ts                          # State & persistensi AppSettings (localStorage)
 │       │   └── toast.ts                             # State antrean notifikasi toast
-│       └── utils/                                   # 12 modul utilitas murni (pure logic)
+│       └── utils/                                   # 18 modul utilitas murni (pure logic)
+│           ├── asyncQueue.ts                        # Antrean FIFO async untuk serialisasi bridge send_request
 │           ├── caretPosition.ts                     # Pengukur koordinat piksel caret textarea (mirror)
-│           ├── collectionExport.ts                  # Serializer ekspor Postman v2.1 & TireqX JSON
-│           ├── collectionImport.ts                  # Parser impor Postman v2.0/v2.1 & TireqX JSON
+│           ├── collectionExport.ts                  # Serializer ekspor Postman v2.1 & TireqX JSON (multi-level folders)
+│           ├── collectionImport.ts                  # Parser impor Postman v2.0/v2.1 & TireqX JSON (multi-level folders)
 │           ├── curl.ts                              # Generator perintah cURL & resolved URL request
+│           ├── curlImport.ts                        # Parser perintah cURL (URL bar paste & Import modal)
+│           ├── environmentTransfer.ts               # Serializer & parser Import/Export Environment (Postman & TireqX)
 │           ├── file.ts                              # Konversi File ↔ Base64 & formatter ukuran file
 │           ├── json.ts                              # Parser JSON aman, Beautify, & flattener collapsible
+│           ├── mcpConfig.ts                         # Generator konfigurasi JSON MCP Client (Live Bridge & Direct)
 │           ├── preRequestScript.ts                  # Runtime Pre-request Script (tq / pm) & snippets
 │           ├── response.ts                          # Parser Set-Cookie & kalkulasi ukuran body/headers
+│           ├── responseSearch.ts                    # Mesin pencarian Response Viewer (Ctrl+F), segment highlight, & auto-expand JSON
 │           ├── scriptHints.ts                       # Mesin JS IntelliSense (pre-request/test) & cek sintaks
+│           ├── sessionState.ts                      # Serialisasi & pemulihan tab terakhir workspace (localStorage)
 │           ├── testScript.ts                        # Runner Test Script (tq.test, tq.expect, tq.response)
 │           ├── url.ts                               # Sinkronisasi dua arah string URL ↔ Query Params
 │           └── variables.ts                         # Deteksi trigger {{ & penyisipan autocomplete env
@@ -136,19 +159,38 @@ TireqX/
     ├── linux/
     │   └── tireqx.desktop.hbs                       # Template .desktop Linux (.deb/.rpm) dengan StartupWMClass=tireqx
     └── src/
-        ├── main.rs                                  # Binary entrypoint desktop memanggil `tireqx_lib::run()`
-        ├── lib.rs                                   # Setup DbState & CryptoState, lalu registrasi commands
-        ├── crypto.rs                                # Enkripsi AES-256-GCM (ring) & izin file 0700/0600
-        ├── models.rs                                # Struct Serde (camelCase) kontrak IPC frontend ↔ Rust
-        ├── db.rs                                    # Inisialisasi SQLite, migrasi kolom & enkripsi (tanpa seed dummy)
-        ├── commands/
-        │   ├── mod.rs                               # Deklarasi submodul command `http` dan `storage`
-        │   ├── http.rs                              # Command `send_http_request` (reqwest, timing, history)
-        │   └── storage.rs                           # Command CRUD SQLite, export file, & info storage
+        ├── main.rs                                  # Entrypoint CLI `tireqx mcp` (stdio) & desktop app `tireqx_lib::run()`
+        ├── lib.rs                                   # Setup shared DbState & CryptoState, control bridge, & Tauri commands
+        ├── app_window.rs                            # Penghubung control channel ke Tauri window & AppAdapter (shared DB)
+        ├── control.rs                               # Saluran kontrol TCP loopback 127.0.0.1 + token 0600 + catch_unwind
+        ├── mcp.rs                                   # Protokol MCP (`rmcp`, stdio), schema, policy, & redaksi output
+        ├── window_state.rs                          # Persistensi & pemulihan ukuran/posisi/maximize window lintas OS
+        ├── core/                                    # Mesin inti TireqX (0% Tauri UI, 0% MCP)
+        │   ├── mod.rs                               # Deklarasi & re-export modul inti
+        │   ├── models.rs                            # Struct Serde (camelCase) kontrak domain & IPC
+        │   ├── db.rs                                # Inisialisasi SQLite (WAL, busy_timeout 5s), migrasi, & begin_immediate
+        │   ├── crypto.rs                            # Enkripsi AES-256-GCM (ring) & izin file 0700/0600
+        │   ├── cookies.rs                           # Cookie Jar terenkripsi AES-256-GCM & parser RFC 6265 Set-Cookie
+        │   └── workspace.rs                         # Single source of truth CRUD & transaksi atomik collections/folders/requests/envs
+        ├── adapter/
+        │   ├── mod.rs                               # Trait generik TireqxAdapter & tipe AppWindow/SendOutcome (0% MCP)
+        │   ├── direct.rs                            # DirectAdapter: akses lokal SQLite via TireqX Core (app tutup)
+        │   ├── app.rs                               # AppAdapter: pakai shared DbState + AppWindow (di dalam desktop app)
+        │   └── bridge.rs                            # BridgeAdapter: relai command lintas proses via control::Bridge
+        └── commands/
+            ├── mod.rs                               # Deklarasi submodul command `http` dan `storage`
+            ├── http.rs                              # Command `send_http_request` (reqwest, Cookie Jar, timing, history)
+            └── storage.rs                           # Thin Tauri IPC wrapper memanggil `core::workspace` & `core::cookies`
     └── tests/
+        ├── control_tests.rs                         # Integration tests saluran kontrol loopback, token 0600, & bridge
+        ├── cookies_tests.rs                         # Unit & integration tests Cookie Jar (Set-Cookie, matching, enkripsi)
+        ├── core_tests.rs                            # Integration tests busy_timeout, TireqX Core, AppAdapter, & MockAdapter
         ├── crypto_tests.rs                          # Integration tests enkripsi AES-256-GCM & anti-tamper
         ├── db_tests.rs                              # Integration tests init kosong, migrasi kolom & enkripsi
-        └── http_tests.rs                            # Integration tests validasi URL, redaksi history, & header
+        ├── http_tests.rs                            # Integration tests validasi URL, redaksi history, & header
+        ├── mcp_tests.rs                             # Integration tests MCP redaksi, append-only, & protokol JSON-RPC stdio
+        ├── storage_tests.rs                         # Integration tests CRUD storage.rs & enkripsi auth/env at-rest
+        └── window_state_tests.rs                    # Unit & integration tests persistensi & sanitasi bounds window-state
 ```
 
 ---
@@ -258,6 +300,7 @@ Komponen di folder ini bersifat murni presentasi/interaksi generik tanpa keterga
 
 | File | Peran & Tanggung Jawab |
 | --- | --- |
+| `asyncQueue.ts` | Antrean FIFO async (`createSerialQueue`) untuk menserialisasi eksekusi `send_request` dari MCP bridge agar panggilan paralel tidak memicu race condition pada `activeTab`. |
 | `caretPosition.ts` | Mengukur koordinat piksel viewport (`top`, `left`, `lineHeight`) pada posisi caret `<textarea>` menggunakan elemen mirror tersembunyi untuk menempatkan popup IntelliSense secara akurat. |
 | `collectionExport.ts` | Mengonversi `CollectionWithRequests` menjadi JSON format **Postman Collection v2.1** (termasuk auth, body, `event: prerequest`, dan `event: test`) atau **TireqX JSON**, serta sanitasi nama file ekspor. |
 | `collectionImport.ts` | Mem-parsing dan menormalisasi JSON impor dari **Postman v2.0/v2.1** (termasuk perataan folder bersarang & ekstraksi script `prerequest`/`test`) maupun **TireqX JSON** (termasuk `testScript` dan `settings`). |
@@ -276,23 +319,29 @@ Komponen di folder ini bersifat murni presentasi/interaksi generik tanpa keterga
 | File | Peran & Tanggung Jawab |
 | --- | --- |
 | `src-tauri/app-icon.png` | Master app icon 1024×1024 (rounded squircle dari `static/tireqx.png`) untuk menghasilkan seluruh bundel ikon `.png`, `.ico`, dan `.icns` melalui `bun x tauri icon`. |
-| `src-tauri/Cargo.toml` | Manifest crate Rust `tireqx`: `tauri 2`, `reqwest 0.12` (`rustls-tls`, `gzip`, `brotli`, `deflate`, `multipart`, `http2`), `rusqlite 0.32` (`bundled`), `serde`, `serde_json`, `base64`. |
+| `src-tauri/Cargo.toml` | Manifest crate Rust `tireqx`: `tauri 2`, `reqwest 0.12` (`rustls-tls`, `gzip`, `brotli`, `deflate`, `multipart`, `http2`), `rusqlite 0.32` (`bundled`), `ring 0.17`, `rmcp 3.17`, `tokio 1`, `dirs 6`, `serde`, `serde_json`, `base64`. |
 | `src-tauri/build.rs` | Script build standar Tauri untuk menghasilkan metadata konteks aplikasi saat kompilasi. |
 | `src-tauri/tauri.conf.json` | Konfigurasi aplikasi desktop Tauri (Linux & Windows): nama produk, identifier, window frameless transparan, bundle metadata, dan ikon. |
 | `src-tauri/tauri.macos.conf.json` | Override konfigurasi otomatis khusus macOS (`decorations: true`, `transparent: false`, `titleBarStyle: "Overlay"`, `hiddenTitle: true`) tanpa membutuhkan `macOSPrivateApi`. |
 | `src-tauri/capabilities/default.json` | Deklarasi kapabilitas dan izin runtime Tauri v2 untuk window utama. |
 | `src-tauri/linux/tireqx.desktop.hbs` | Template Handlebars `.desktop` untuk paket `.deb` & `.rpm` agar `StartupWMClass=tireqx` cocok dengan `app_id` Wayland (KDE/GNOME). |
-| `src-tauri/src/main.rs` | Titik masuk executable desktop (`fn main()`) yang memanggil `tireqx_lib::run()`. |
-| `src-tauri/src/lib.rs` | Menginisialisasi `SecretCipher` (AES-256-GCM) & SQLite pada `app_data_dir`, migrasi enkripsi data lama, mendaftarkan `CryptoState` & `DbState`, serta mengekspos seluruh 15 Tauri invoke commands ke frontend. |
-| `src-tauri/src/crypto.rs` | Manajemen kunci 256-bit lokal (`.tireqx.key` dengan izin `0600`), enkripsi/dekripsi autentikasi AES-256-GCM (`ring`, format `enc:v1:<base64>`) untuk kolom rahasia SQLite, dan helper pembatasan izin file Unix (`0700`/`0600`). |
-| `src-tauri/src/models.rs` | Definisi seluruh struct Serde (`#[serde(rename_all = "camelCase")]`) untuk kontrak IPC: `KeyValueRow`, `FormDataRow`, `BinaryFilePayload`, `AuthConfig`, `BodyConfig`, `RequestSettings`, `RequestItem`, `CollectionWithRequests`, `EnvironmentVar`, `EnvironmentItem`, `HttpRequestPayload`, `HttpHeader`, `ResponseTiming`, `HttpResponsePayload`, `HistoryItem`, dan `StorageInfo`. |
-| `src-tauri/src/db.rs` | Inisialisasi `tireqx.db` (`WAL`, `foreign_keys = ON`, izin `0700`/`0600`), migrasi kolom & enkripsi otomatis (`migrate_schema`, `encrypt_legacy_plaintext_secrets`), generator ID/timestamp (`next_id`, `now_ms`), serta unit test SQLite (dimulai kosong tanpa seed dummy). |
+| `src-tauri/src/main.rs` | Titik masuk executable: menjalankan `tireqx_lib::mcp::run()` saat argumen pertama adalah `mcp`, atau meluncurkan aplikasi desktop `tireqx_lib::run()`. |
+| `src-tauri/src/lib.rs` | Menginisialisasi `SecretCipher` (`Arc`) & SQLite (`Arc<Mutex<Connection>>`) pada `app_data_dir`, migrasi enkripsi data lama, mendaftarkan `CryptoState`, `DbState`, `PendingSends`, memulai saluran kontrol `--control <port>` bila diminta, dan mengekspos seluruh 16 Tauri invoke commands ke frontend. |
+| `src-tauri/src/app_window.rs` | Menghubungkan control channel desktop app ke `TauriWindow`, command `complete_bridge_send`, dan `AppAdapter` yang berbagi satu `DbState` & `CryptoState` dengan UI. |
+| `src-tauri/src/control.rs` | Transport kontrol TCP loopback `127.0.0.1` dengan token 256-bit per port (`0600`), verifikasi SHA-256, batas 4 MB / 16 koneksi, `catch_unwind`, dan klien `Bridge`. |
+| `src-tauri/src/core/` | **TireqX Core (0% Tauri UI, 0% MCP):** Mesin inti aplikasi mencakup `models.rs` (kontrak data), `db.rs` (SQLite WAL + `busy_timeout = 5000` + migrasi + `begin_immediate`), `crypto.rs` (AES-256-GCM & izin `0700`/`0600`), `cookies.rs` (Cookie Jar RFC 6265 terenkripsi), dan `workspace.rs` (CRUD & transaksi atomik collections, nested folders, requests, environments). |
+| `src-tauri/src/adapter/` | **Adapter Layer (0% dependensi MCP):** Trait generik `TireqxAdapter` (`mod.rs`) untuk klien eksternal (MCP, CLI, plugin IDE, test) beserta 3 implementasi: `DirectAdapter` (`direct.rs`), `AppAdapter` (`app.rs`), dan `BridgeAdapter` (`bridge.rs`). |
+| `src-tauri/src/mcp.rs` | **MCP Protocol Handler:** Server MCP berbasis `rmcp` (stdio), schema tool, *guardrail* `--no-write` & larangan kredensial literal, serta redaksi output JSON & non-JSON (`redact_response_json`, `redact_response_text`). |
+| `src-tauri/src/window_state.rs` | Persistensi dan pemulihan aman ukuran, posisi, dan status maximize window utama lintas OS dengan validasi batas monitor aktif. |
 | `src-tauri/src/commands/mod.rs` | Modul penghubung yang mengekspor submodule `http` dan `storage`. |
-| `src-tauri/src/commands/http.rs` | Implementasi `send_http_request`: validasi URL & hostname, konfigurasi `reqwest::Client` (SSL, timeout, redirects, User-Agent), penerapan Auth/Headers/Body (JSON, raw, urlencoded, multipart, binary), pengukuran waktu TTFB & Download, format error akar masalah, dan pencatatan history ke SQLite. |
-| `src-tauri/src/commands/storage.rs` | Implementasi seluruh command CRUD SQLite (`get_collections`, `create_collection`, `rename_collection`, `delete_collection`, `save_request`, `rename_request`, `delete_request`, `get_environments`, `save_environment`, `set_active_environment`, `delete_environment`, `get_history`, `clear_history`), `save_export_file` (ke folder `Downloads`), dan `get_storage_info`. |
+| `src-tauri/src/commands/http.rs` | Implementasi `send_http_request`: validasi URL & hostname, konfigurasi `reqwest::Client` (SSL, timeout, redirects, User-Agent), auto-attach & auto-save Cookie Jar, penerapan Auth/Headers/Body, pengukuran TTFB & Download, format error akar masalah, dan pencatatan history ke SQLite. |
+| `src-tauri/src/commands/storage.rs` | Thin Tauri IPC command wrapper ke `core::workspace` & `core::cookies` (CRUD collections, nested folders, requests, environments, cookies, history), `save_export_file` (ke folder `Downloads`), dan `get_storage_info`. |
+| `src-tauri/tests/control_tests.rs` | Suite pengujian Rust untuk `--control`, autentikasi token `0600`, penolakan request tanpa token, dan alur bridge. |
+| `src-tauri/tests/core_tests.rs` | Suite pengujian Rust untuk `PRAGMA busy_timeout`, `core::create_environment_unique`, `AppAdapter` (shared DB lock release & conditional `DataChanged`), serta decoupling MCP melalui `MockAdapter`. |
 | `src-tauri/tests/crypto_tests.rs` | Suite pengujian Rust untuk enkripsi/dekripsi AES-256-GCM, keunikan nonce, kompatibilitas plaintext lama, dan penolakan ciphertext yang dimodifikasi. |
-| `src-tauri/tests/db_tests.rs` | Suite pengujian Rust untuk inisialisasi database kosong, migrasi skema kolom otomatis, dan upgrade enkripsi rahasia lama. |
+| `src-tauri/tests/db_tests.rs` | Suite pengujian Rust untuk inisialisasi database kosong, pemisahan dev/prod DB, migrasi skema kolom otomatis, dan upgrade enkripsi rahasia lama. |
 | `src-tauri/tests/http_tests.rs` | Suite pengujian Rust untuk validasi URL (`parse_and_validate_url`), redaksi rahasia history (`sanitize_payload_for_history`), dan helper header. |
+| `src-tauri/tests/mcp_tests.rs` | Suite pengujian Rust untuk redaksi URL/JSON/teks non-JSON, penolakan kredensial literal, mode `--no-write`, append-only, dan protokol JSON-RPC `tireqx mcp` via stdio. |
 
 ---
 
@@ -322,11 +371,53 @@ UI Reaktif (ResponseArea: Response / Headers / Cookies / Timeline / Test Results
 ```
 
 ### Daftar Tauri Commands Terdaftar (`src-tauri/src/lib.rs`)
+- **MCP Bridge:** `complete_bridge_send`
 - **HTTP:** `send_http_request`
 - **Collections & Requests:** `get_collections`, `create_collection`, `rename_collection`, `delete_collection`, `save_request`, `rename_request`, `delete_request`
 - **Environments:** `get_environments`, `save_environment`, `set_active_environment`, `delete_environment`
 - **History:** `get_history`, `clear_history`
 - **Utilities:** `save_export_file`, `get_storage_info`
+
+### Alur 3 Lapis Adapter & Isolasi Proses
+
+Akses eksternal ke TireqX (saat ini **MCP Server**, dan ke depannya **CLI Runner**, **ekstensi IDE**, serta **otomasi**) dipisahkan menjadi **3 lapisan** (*Ports & Adapters*) agar aturan domain, transaksi, dan enkripsi tetap berada di satu pintu (*single source of truth*), sekaligus menjaga proses desktop terisolasi dari proses eksternal.
+
+```text
+╔═════════════════════════════════════════╗                    ╔═════════════════════════════════════════╗
+║  PROSES 1: Klien Eksternal (`tireqx mcp`)║   TCP 127.0.0.1    ║  PROSES 2: Desktop App (`tireqx`)       ║
+║                                         ║  (Batas Proses OS) ║                                         ║
+║  [ AI Agent / CLI / IDE Plugin ]        ║                    ║  [ Svelte UI ]     [ Control Listener ] ║
+║           │ stdio / CLI                 ║                    ║        │                    │ (thread   ║
+║           ▼                             ║                    ║        │                    │  terpisah ║
+║  ┌───────────────────────────────────┐  ║                    ║        │                    │  + catch_ ║
+║  │ 1. Protocol Layer (`src/mcp.rs`)  │  ║                    ║        │                    │   unwind) ║
+║  │    Protokol rmcp, schema, policy  │  ║                    ║        │                    ▼           ║
+║  │    append-only & redaksi output   │  ║                    ║        │        ┌─────────────────────┐ ║
+║  └─────────────────┬─────────────────┘  ║                    ║        │        │ AppAdapter          │ ║
+║                    ▼                    ║                    ║        │        │ (shared DbState +   │ ║
+║  ┌───────────────────────────────────┐  ║                    ║        │        │  AppWindow)         │ ║
+║  │ 2. Adapter Layer (`src/adapter/`) │  ║                    ║        │        └──────────┬──────────┘ ║
+║  │    • BridgeAdapter (--bridge) ────╫──╫───────────────────►║        │                   │            ║
+║  │    • DirectAdapter (direct)       │  ║                    ║        ▼                   ▼            ║
+║  └─────────────────┬─────────────────┘  ║                    ║  ┌───────────────────────────────────┐  ║
+║                    │ (saat app tutup)   ║                    ║  │ 3. TireqX Core (`src/core/`)      │  ║
+║                    ▼                    ║                    ║  │    Transaksi atomik IMMEDIATE,    │  ║
+║       [ TireqX Core -> SQLite ]         ║                    ║  │    validasi duplikat, & AES-GCM   │  ║
+║                                         ║                    ║  └─────────────────┬─────────────────┘  ║
+║                                         ║                    ║                    ▼                    ║
+║                                         ║                    ║        [ SQLite (`busy_timeout`) ]      ║
+╚═════════════════════════════════════════╝                    ╚═════════════════════════════════════════╝
+```
+
+- **Lapisan 1 — Protocol Layer (`src-tauri/src/mcp.rs`):** Menangani protokol luar (`rmcp` stdio), definisi schema tool, *guardrail* `--no-write` & larangan kredensial literal, serta redaksi output JSON & non-JSON. Tidak mengimpor `rusqlite` atau `SecretCipher` secara langsung.
+- **Lapisan 2 — Adapter Layer (`src-tauri/src/adapter/`, 0% dependensi MCP):** Trait generik `TireqxAdapter` yang dapat dipakai ulang oleh MCP, CLI, plugin IDE, maupun test dengan 3 implementasi:
+  - `DirectAdapter` (`direct.rs`): mengakses `TireqX Core` langsung ke SQLite lokal (saat aplikasi desktop tutup).
+  - `BridgeAdapter` (`bridge.rs`): meneruskan command lintas proses ke desktop app via saluran kontrol loopback `127.0.0.1:<port>` ber-token `0600`.
+  - `AppAdapter` (`app.rs`): berjalan di dalam proses desktop app, berbagi satu `DbState` (`Arc<Mutex<Connection>>`) & `CryptoState` (`Arc<SecretCipher>`) dengan UI, melepas lock DB sebelum `window.send()`, dan hanya mengirim `AppEvent::DataChanged` saat terjadi mutasi nyata.
+- **Lapisan 3 — TireqX Core (`src-tauri/src/core/mod.rs`, 0% dependensi MCP):** Logika domain tunggal dengan transaksi atomik `IMMEDIATE`, `PRAGMA busy_timeout = 5000`, validasi duplikat, dan prefix ID terisolasi proses (`env-<tag><pid>`, `req-mcp<pid>`).
+- **Isolasi Kegagalan:** Karena proses klien seperti `tireqx mcp` berjalan di proses OS terpisah, crash/error pada proses tersebut tidak menjatuhkan desktop app. Di sisi app, worker thread `control.rs` membungkus eksekusi dengan `std::panic::catch_unwind`, dan panggilan `send_request` paralel di frontend diserialisasi lewat `createSerialQueue()` (`src/lib/utils/asyncQueue.ts`).
+
+Untuk panduan penggunaan MCP, konfigurasi client, dan daftar tool, lihat [docs/mcp.md](./mcp.md).
 
 ---
 

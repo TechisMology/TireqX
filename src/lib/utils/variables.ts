@@ -11,6 +11,37 @@ export interface VariableInsertResult {
   nextCursor: number;
 }
 
+export interface ScopedEnvironmentVar extends EnvironmentVar {
+  scope: 'global' | 'environment';
+}
+
+/**
+ * Merges workspace global variables and active environment variables so environment entries override globals of the same key.
+ * @param {EnvironmentVar[]} globalVars - Enabled/disabled workspace global variables.
+ * @param {EnvironmentVar[]} envVars - Enabled/disabled variables from the active environment.
+ * @returns {ScopedEnvironmentVar[]} Deduplicated list of enabled variables with their effective scope.
+ */
+export function mergeScopedVariables(
+  globalVars: EnvironmentVar[],
+  envVars: EnvironmentVar[]
+): ScopedEnvironmentVar[] {
+  const byKey = new Map<string, ScopedEnvironmentVar>();
+
+  for (const item of globalVars) {
+    const trimmed = item.key.trim();
+    if (!item.enabled || !trimmed) continue;
+    byKey.set(trimmed, { ...item, scope: 'global' });
+  }
+
+  for (const item of envVars) {
+    const trimmed = item.key.trim();
+    if (!item.enabled || !trimmed) continue;
+    byKey.set(trimmed, { ...item, scope: 'environment' });
+  }
+
+  return [...byKey.values()];
+}
+
 /**
  * Detects an active `{{variable` trigger ending at the current text cursor position.
  * @param {string} text - Full input or textarea string value.
@@ -45,14 +76,14 @@ export function extractVariableTrigger(
 
 /**
  * Filters enabled environment variables by query string, prioritizing prefix matches.
- * @param {EnvironmentVar[]} variables - Variables defined in the active environment.
+ * @param {T[]} variables - Variables defined in the active environment and/or global scope.
  * @param {string} query - Partial variable name typed after `{{`.
- * @returns {EnvironmentVar[]} Ordered list of matching enabled variables.
+ * @returns {T[]} Ordered list of matching enabled variables.
  */
-export function filterEnvironmentVariables(
-  variables: EnvironmentVar[],
+export function filterEnvironmentVariables<T extends EnvironmentVar>(
+  variables: T[],
   query: string
-): EnvironmentVar[] {
+): T[] {
   const enabledVars = variables.filter((v) => v.enabled && v.key.trim() !== '');
   const q = query.trim().toLowerCase();
   if (!q) return enabledVars;

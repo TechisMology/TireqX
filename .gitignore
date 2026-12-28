@@ -13,3 +13,4 @@ packaging/arch/src/
 packaging/arch/pkg/
 packaging/arch/*.pkg.tar.*
 SHA256SUMS.txt
+/docs/roadmap.md

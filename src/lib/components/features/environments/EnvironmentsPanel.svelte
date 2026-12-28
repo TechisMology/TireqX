@@ -6,13 +6,19 @@
   import SearchInput from '$lib/components/ui/SearchInput.svelte';
   import Modal from '$lib/components/ui/Modal.svelte';
   import Icon from '$lib/components/ui/Icon.svelte';
+  import ExportEnvironmentModal, {
+    type ExportEnvironmentTarget
+  } from './ExportEnvironmentModal.svelte';
+  import ImportEnvironmentModal from './ImportEnvironmentModal.svelte';
   import type { EnvironmentItem } from '$lib/services/tauri';
   import {
     activeEnvironmentId,
     createNewEnvironment,
     editingEnvironmentId,
+    editingGlobals,
     environments,
     openEnvironmentEditor,
+    openGlobalVariablesEditor,
     removeEnvironment,
     renameEnvironmentItem,
     selectEnvironment
@@ -40,8 +46,16 @@
   let deleteModalOpen = false;
   let deleting = false;
 
+  let importModalOpen = false;
+  let exportModalOpen = false;
+  let exportTarget: ExportEnvironmentTarget | null = null;
+
   $: if (!deleteModalOpen) {
     deleteTarget = null;
+  }
+
+  $: if (!exportModalOpen) {
+    exportTarget = null;
   }
 
   $: filteredEnvironments = filterEnvironments($environments, searchQuery);
@@ -96,7 +110,7 @@
    */
   function resolveMenuPosition(e: MouseEvent): { x: number; y: number } {
     const menuWidth = 176;
-    const menuHeight = 160;
+    const menuHeight = 196;
     let rawX = e.clientX;
     let rawY = e.clientY;
 
@@ -121,6 +135,17 @@
   function openEnvMenu(env: EnvironmentItem, e: MouseEvent): void {
     const pos = resolveMenuPosition(e);
     actionMenu = { env, x: pos.x, y: pos.y };
+  }
+
+  /**
+   * Opens the Export Environment modal for a specific environment or Globals.
+   * @param {ExportEnvironmentTarget} target - Environment or global variables set to export.
+   * @returns {void}
+   */
+  function openExportModal(target: ExportEnvironmentTarget): void {
+    actionMenu = null;
+    exportTarget = target;
+    exportModalOpen = true;
   }
 
   /**
@@ -221,6 +246,12 @@
 <PanelHeader title="Environments">
   <svelte:fragment slot="actions">
     <IconButton
+      icon="globe"
+      title="Global Variables"
+      className={$editingGlobals ? 'text-primary bg-primary-subtle' : ''}
+      on:click={openGlobalVariablesEditor}
+    />
+    <IconButton
       icon="plus"
       title="New Environment"
       on:click={() => void openCreateModal()}
@@ -238,9 +269,9 @@
     message={$environments.length === 0 ? 'No environments configured.' : 'No environments found.'}
   />
 {:else}
-  <div class="flex-1 overflow-y-auto px-2 py-1 flex flex-col gap-0.5">
+  <div class="flex-1 overflow-y-auto px-2 py-1.5 flex flex-col gap-0.5">
     {#each filteredEnvironments as env (env.id)}
-      {@const isSelected = $editingEnvironmentId === env.id}
+      {@const isSelected = !$editingGlobals && $editingEnvironmentId === env.id}
       {@const isActive = $activeEnvironmentId === env.id}
       {@const varCount = env.variables.filter((v) => v.key.trim() !== '').length}
       {#if renamingEnvId === env.id}
@@ -306,6 +337,16 @@
   </div>
 {/if}
 
+<div class="panel-toolbar">
+  <IconButton
+    icon="import"
+    size={14}
+    title="Import Environment (Postman / TireqX JSON)"
+    on:click={() => (importModalOpen = true)}
+  />
+  <span class="text-[11px] text-text-muted">Import Environment</span>
+</div>
+
 {#if actionMenu}
   {@const env = actionMenu.env}
   {@const isActive = $activeEnvironmentId === env.id}
@@ -342,6 +383,15 @@
     <button
       type="button"
       role="menuitem"
+      on:click={() => openExportModal({ id: env.id, name: env.name, variables: env.variables })}
+      class="dropdown-item justify-start"
+    >
+      <Icon name="share" size={13} className="text-text-muted shrink-0" />
+      <span>Export</span>
+    </button>
+    <button
+      type="button"
+      role="menuitem"
       on:click={() => void startRename(env)}
       class="dropdown-item justify-start"
     >
@@ -360,6 +410,9 @@
     </button>
   </div>
 {/if}
+
+<ImportEnvironmentModal bind:open={importModalOpen} />
+<ExportEnvironmentModal bind:open={exportModalOpen} target={exportTarget} />
 
 <Modal bind:open={createModalOpen} title="New Environment">
   <form id="create-env-form" on:submit|preventDefault={handleCreateEnvironment} class="space-y-3">

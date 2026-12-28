@@ -1,12 +1,16 @@
-use crate::crypto::{restrict_permissions, SecretCipher};
-use rusqlite::{params, Connection, OpenFlags};
+use super::crypto::{restrict_permissions, SecretCipher};
+use rusqlite::{params, Connection, OpenFlags, Transaction, TransactionBehavior};
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub struct DbState(pub Mutex<Connection>);
+/// Shared SQLite connection handle managed by the Tauri app and reused by the local core/bridge.
+pub struct DbState(pub Arc<Mutex<Connection>>);
+
+/// Default SQLite busy timeout in milliseconds so concurrent readers/writers wait instead of failing immediately.
+pub const SQLITE_BUSY_TIMEOUT_MS: u64 = 5_000;
 
 static ID_COUNTER: AtomicU64 = AtomicU64::new(1);
 
@@ -46,6 +50,7 @@ pub fn init_db(app_data_dir: &Path) -> Result<Connection, String> {
 
     conn.execute_batch(
         "
+        PRAGMA busy_timeout = 5000;
         PRAGMA foreign_keys = ON;
         PRAGMA journal_mode = WAL;
 
@@ -56,9 +61,19 @@ pub fn init_db(app_data_dir: &Path) -> Result<Connection, String> {
             created_at  INTEGER NOT NULL
         );
 
+        CREATE TABLE IF NOT EXISTS folders (
+            id            TEXT PRIMARY KEY,
+            collection_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+            parent_id     TEXT REFERENCES folders(id) ON DELETE CASCADE,
+            name          TEXT NOT NULL,
+            sort_order    INTEGER NOT NULL DEFAULT 0,
+            created_at    INTEGER NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS requests (
             id               TEXT PRIMARY KEY,
             collection_id    TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+            folder_id        TEXT REFERENCES folders(id) ON DELETE CASCADE,
             name             TEXT NOT NULL,
             method           TEXT NOT NULL,
             url              TEXT NOT NULL,
@@ -83,6 +98,12 @@ pub fn init_db(app_data_dir: &Path) -> Result<Connection, String> {
             updated_at     INTEGER NOT NULL
         );
 
+        CREATE TABLE IF NOT EXISTS global_variables (
+            id             TEXT PRIMARY KEY,
+            variables_json TEXT NOT NULL DEFAULT '[]',
+            updated_at     INTEGER NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS history (
             id            TEXT PRIMARY KEY,
             method        TEXT NOT NULL,
@@ -96,8 +117,25 @@ pub fn init_db(app_data_dir: &Path) -> Result<Connection, String> {
             created_at    INTEGER NOT NULL
         );
 
+        CREATE TABLE IF NOT EXISTS cookies (
+            id          TEXT PRIMARY KEY,
+            domain      TEXT NOT NULL,
+            path        TEXT NOT NULL DEFAULT '/',
+            name        TEXT NOT NULL,
+            value_enc   TEXT NOT NULL DEFAULT '',
+            expires_at  INTEGER,
+            secure      INTEGER NOT NULL DEFAULT 0,
+            http_only   INTEGER NOT NULL DEFAULT 0,
+            same_site   TEXT NOT NULL DEFAULT '',
+            host_only   INTEGER NOT NULL DEFAULT 1,
+            updated_at  INTEGER NOT NULL,
+            UNIQUE(domain, path, name)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_folders_collection ON folders(collection_id, parent_id, sort_order);
         CREATE INDEX IF NOT EXISTS idx_requests_collection ON requests(collection_id, sort_order);
         CREATE INDEX IF NOT EXISTS idx_history_created_at ON history(created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_cookies_domain ON cookies(domain);
         ",
     )
     .map_err(|e| format!("Failed to initialize SQLite schema: {e}"))?;
@@ -136,9 +174,15 @@ fn open_existing_db(app_data_dir: &Path, flags: OpenFlags) -> Result<Connection,
     }
     let conn = Connection::open_with_flags(&db_path, flags)
         .map_err(|e| format!("Failed to open SQLite database: {e}"))?;
-    conn.execute_batch("PRAGMA foreign_keys = ON;")
+    conn.execute_batch("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;")
         .map_err(|e| format!("Failed to configure SQLite database: {e}"))?;
     Ok(conn)
+}
+
+/// Starts an `IMMEDIATE` write transaction so duplicate checks and inserts execute atomically across processes.
+pub fn begin_immediate(conn: &Connection) -> Result<Transaction<'_>, String> {
+    Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+        .map_err(|e| format!("Failed to start database write: {e}"))
 }
 
 /// Upgrades any legacy plaintext `auth_json` and `variables_json` rows in-place to AES-256-GCM ciphertext.
@@ -241,6 +285,14 @@ fn migrate_schema(conn: &Connection) -> Result<(), String> {
             [],
         )
         .map_err(|e| format!("Failed to migrate requests.settings_json: {e}"))?;
+    }
+
+    if !columns.iter().any(|c| c == "folder_id") {
+        conn.execute(
+            "ALTER TABLE requests ADD COLUMN folder_id TEXT REFERENCES folders(id) ON DELETE CASCADE",
+            [],
+        )
+        .map_err(|e| format!("Failed to migrate requests.folder_id: {e}"))?;
     }
 
     Ok(())

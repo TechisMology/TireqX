@@ -6,6 +6,7 @@
     closeWindow,
     isMacOS,
     isTauri,
+    isWindowFullscreen,
     isWindowMaximized,
     minimizeWindow,
     onWindowResized,
@@ -15,16 +16,22 @@
 
   export let subtitle: string = '';
   export let maximized: boolean = false;
+  export let fullscreen: boolean = false;
 
   let desktopRuntime = false;
   let macOS = false;
 
   /**
-   * Synchronizes the local maximized flag with the current Tauri desktop window state.
+   * Synchronizes the local maximized and fullscreen flags with the current Tauri desktop window state.
    * @returns {Promise<void>}
    */
-  async function syncMaximizedState(): Promise<void> {
-    maximized = await isWindowMaximized();
+  async function syncWindowState(): Promise<void> {
+    const [nextMaximized, nextFullscreen] = await Promise.all([
+      isWindowMaximized(),
+      isWindowFullscreen()
+    ]);
+    maximized = nextMaximized;
+    fullscreen = nextFullscreen;
   }
 
   onMount(() => {
@@ -32,16 +39,29 @@
     macOS = isMacOS();
     if (!desktopRuntime) return;
 
-    void syncMaximizedState();
+    void syncWindowState();
     let unlisten: (() => void) | null = null;
-    void onWindowResized(() => {
-      void syncMaximizedState();
-    }).then((fn) => {
+    let settleTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleSync = () => {
+      void syncWindowState();
+      if (settleTimer) clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => {
+        settleTimer = null;
+        void syncWindowState();
+      }, 200);
+    };
+
+    void onWindowResized(scheduleSync).then((fn) => {
       unlisten = fn;
     });
 
+    window.addEventListener('resize', scheduleSync);
+
     return () => {
+      if (settleTimer) clearTimeout(settleTimer);
       unlisten?.();
+      window.removeEventListener('resize', scheduleSync);
     };
   });
 
@@ -52,6 +72,7 @@
    */
   function handleTitlebarMousedown(e: MouseEvent): void {
     if (!desktopRuntime || e.button !== 0) return;
+    if (macOS && fullscreen) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest('button, input, a, [data-no-drag]')) return;
 
@@ -68,15 +89,17 @@
    */
   async function handleToggleMaximize(): Promise<void> {
     await toggleMaximizeWindow();
-    await syncMaximizedState();
+    await syncWindowState();
   }
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="titlebar" on:mousedown={handleTitlebarMousedown}>
-  <!-- Left: Brand -->
+  <!-- Left: Brand (clears macOS traffic lights when windowed; shifts back flush in native fullscreen) -->
   <div
-    class="flex items-center gap-2 pr-2 shrink-0 pointer-events-none {desktopRuntime && macOS
+    class="flex items-center gap-2 pr-2 shrink-0 pointer-events-none transition-[padding] duration-150 {desktopRuntime &&
+    macOS &&
+    !fullscreen
       ? 'pl-[78px]'
       : 'pl-3'}"
   >

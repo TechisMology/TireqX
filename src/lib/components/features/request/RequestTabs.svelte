@@ -11,7 +11,9 @@
     activeEnvironmentName,
     editingEnvironment,
     editingEnvironmentId,
+    editingGlobals,
     environments,
+    globalVariables,
     sidebarDrawerOpen,
     sidebarTab,
     addRequestTab,
@@ -23,6 +25,7 @@
     closeSettingsView,
     duplicateActiveTab,
     openEnvironmentEditor,
+    openGlobalVariablesEditor,
     openSettingsView,
     selectEnvironment,
     selectRequestTab
@@ -36,6 +39,7 @@
 
   $: hasOtherTabs = $requestTabs.length > 1;
   $: hasSavedTabs = $requestTabs.some((t) => !t.isDirty);
+  $: globalVarCount = $globalVariables.filter((v) => v.enabled && v.key.trim() !== '').length;
 
   /**
    * Selects the active environment from the dropdown and closes the menu.
@@ -45,6 +49,15 @@
   async function chooseEnvironment(id: string | null): Promise<void> {
     envOpen = false;
     await selectEnvironment(id);
+  }
+
+  /**
+   * Opens the Global Variables editor from the top-right environment dropdown.
+   * @returns {void}
+   */
+  function handleOpenGlobals(): void {
+    envOpen = false;
+    openGlobalVariablesEditor();
   }
 
   /**
@@ -143,7 +156,7 @@
     class="flex items-center overflow-x-auto no-scrollbar min-w-0 h-full"
   >
     {#each $requestTabs as tab (tab.id)}
-      {@const isTabActive = !$settingsOpen && $editingEnvironmentId === null && $activeTabId === tab.id}
+      {@const isTabActive = !$settingsOpen && $editingEnvironmentId === null && !$editingGlobals && $activeTabId === tab.id}
       <div
         role="tab"
         tabindex="0"
@@ -168,7 +181,25 @@
       </div>
     {/each}
 
-    {#if $editingEnvironment}
+    {#if $editingGlobals}
+      <div
+        role="tab"
+        tabindex="0"
+        aria-selected={!$settingsOpen}
+        class="req-tab {!$settingsOpen ? 'req-tab-active' : ''}"
+      >
+        <Icon name="globe" size={13} className="text-primary shrink-0" />
+        <span class="truncate">Globals</span>
+        <button
+          type="button"
+          on:click|stopPropagation={closeEnvironmentEditor}
+          class="btn-ghost w-4 h-4 p-0.5 text-text-muted hover:text-text-main"
+          aria-label="Close globals tab"
+        >
+          <Icon name="x" size={12} />
+        </button>
+      </div>
+    {:else if $editingEnvironment}
       <div
         role="tab"
         tabindex="0"
@@ -208,7 +239,7 @@
       </div>
     {/if}
 
-    <IconButton icon="plus" size={16} on:click={addRequestTab} title="New Tab" className="ml-1 w-8 h-8 shrink-0" />
+    <IconButton icon="plus" size={16} on:click={addRequestTab} title="New Tab (Ctrl+N)" className="ml-1 w-8 h-8 shrink-0" />
   </div>
 
   <div class="flex items-center gap-2 pl-2 shrink-0">
@@ -250,6 +281,23 @@
           {/if}
         </button>
       {/each}
+
+      <div class="dropdown-divider"></div>
+
+      <button
+        type="button"
+        role="menuitem"
+        on:click={handleOpenGlobals}
+        class="dropdown-item {$editingGlobals ? 'dropdown-item-active' : ''}"
+      >
+        <span class="flex items-center gap-1.5 min-w-0">
+          <Icon name="globe" size={13} className="text-text-muted shrink-0" />
+          <span class="truncate">Global Variables</span>
+        </span>
+        {#if globalVarCount > 0}
+          <span class="tab-badge">{globalVarCount}</span>
+        {/if}
+      </button>
     </Dropdown>
 
     <Dropdown bind:open={moreOpen} align="right" menuClass="min-w-[196px]">

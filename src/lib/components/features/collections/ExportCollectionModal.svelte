@@ -12,7 +12,7 @@
   export let open = false;
   export let collection: CollectionWithRequests | null = null;
 
-  let format: ExportFormat = 'postman-v2.1';
+  let format: ExportFormat = 'tireqx-json';
   let copied = false;
   let saving = false;
   let saveError: string | null = null;
@@ -104,17 +104,17 @@
         <div class="segmented-group">
           <button
             type="button"
-            on:click={() => selectFormat('postman-v2.1')}
-            class="segmented-btn {format === 'postman-v2.1' ? 'segmented-btn-active' : ''}"
-          >
-            Postman v2.1
-          </button>
-          <button
-            type="button"
             on:click={() => selectFormat('tireqx-json')}
             class="segmented-btn {format === 'tireqx-json' ? 'segmented-btn-active' : ''}"
           >
             TireqX JSON
+          </button>
+          <button
+            type="button"
+            on:click={() => selectFormat('postman-v2.1')}
+            class="segmented-btn {format === 'postman-v2.1' ? 'segmented-btn-active' : ''}"
+          >
+            Postman v2.1
           </button>
         </div>
       </div>

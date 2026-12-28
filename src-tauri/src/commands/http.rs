@@ -1,3 +1,5 @@
+use crate::cookies::{build_cookie_header, load_cookies, store_response_set_cookies};
+use crate::crypto::CryptoState;
 use crate::db::{next_id, now_ms, DbState};
 use crate::models::{HttpHeader, HttpRequestPayload, HttpResponsePayload, ResponseTiming};
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
@@ -144,10 +146,12 @@ fn format_reqwest_error(err: &reqwest::Error) -> String {
     }
 }
 
-/// Executes an HTTP request using reqwest, applies auth/body/headers, and logs history in SQLite.
+/// Executes an HTTP request using reqwest, attaches matching Cookie Jar cookies, stores response
+/// `Set-Cookie` headers, applies auth/body/headers, and logs history in SQLite.
 #[tauri::command]
 pub async fn send_http_request(
     state: State<'_, DbState>,
+    crypto: State<'_, CryptoState>,
     payload: HttpRequestPayload,
 ) -> Result<HttpResponsePayload, String> {
     let raw_url = payload.url.trim();
@@ -261,6 +265,21 @@ pub async fn send_http_request(
         _ => {}
     }
 
+    // Attach matching cookies from the local Cookie Jar unless the user supplied an explicit Cookie header.
+    if !has_header(&payload.headers, "cookie") {
+        let jar_cookie_header = state
+            .0
+            .lock()
+            .ok()
+            .and_then(|conn| load_cookies(&conn, &crypto.0).ok())
+            .and_then(|jar| build_cookie_header(&jar, &parsed_url, now_ms()));
+        if let Some(cookie_str) = jar_cookie_header {
+            if let Ok(value) = HeaderValue::from_str(&cookie_str) {
+                header_map.insert(HeaderName::from_static("cookie"), value);
+            }
+        }
+    }
+
     let mut builder = client
         .request(method, parsed_url.clone())
         .headers(header_map);
@@ -362,8 +381,27 @@ pub async fn send_http_request(
         Ok(res) => {
             let status_code = res.status().as_u16();
             let status_text = res.status().canonical_reason().unwrap_or("").to_string();
-            let final_url = res.url().to_string();
+            let response_url = res.url().clone();
+            let final_url = response_url.to_string();
             let header_bytes = calculate_header_bytes(res.headers());
+
+            let set_cookie_values: Vec<String> = res
+                .headers()
+                .get_all(reqwest::header::SET_COOKIE)
+                .iter()
+                .filter_map(|v| v.to_str().ok().map(str::to_string))
+                .collect();
+
+            if !set_cookie_values.is_empty() {
+                if let Ok(conn) = state.0.lock() {
+                    let _ = store_response_set_cookies(
+                        &conn,
+                        &crypto.0,
+                        &set_cookie_values,
+                        &response_url,
+                    );
+                }
+            }
 
             let headers: Vec<HttpHeader> = res
                 .headers()

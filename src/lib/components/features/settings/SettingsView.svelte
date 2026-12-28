@@ -1,12 +1,23 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Icon from '$lib/components/ui/Icon.svelte';
-  import IconButton from '$lib/components/ui/IconButton.svelte';
   import Modal from '$lib/components/ui/Modal.svelte';
-  import { getHistory, getStorageInfo, isTauri, type StorageInfo } from '$lib/services/tauri';
+  import {
+    getHistory,
+    getMcpBridgeStatus,
+    getStorageInfo,
+    isTauri,
+    updateMcpBridgeConfig,
+    type McpBridgeStatus,
+    type StorageInfo
+  } from '$lib/services/tauri';
+  import {
+    buildMcpClientConfigJson,
+    parseBridgePortInput,
+    type McpConfigMode
+  } from '$lib/utils/mcpConfig';
   import {
     clearAllHistory,
-    closeSettingsView,
     collections,
     environments,
     historyItems
@@ -32,13 +43,17 @@
       title: 'Request & HTTP Client',
       subtitle: 'Configure timeout, SSL verification, redirects, User-Agent, and history logging.'
     },
+    mcp: {
+      title: 'MCP Server & AI Bridge',
+      subtitle: 'Connect AI agents (Claude Desktop, Cursor, etc.) to your local TireqX workspace.'
+    },
     shortcuts: {
       title: 'Keyboard Shortcuts',
       subtitle: 'Quick keyboard actions available across the TireqX workspace.'
     },
     data: {
       title: 'Data & Storage',
-      subtitle: 'Inspect local SQLite storage and manage saved history or app preferences.'
+      subtitle: 'Inspect local storage and manage saved history or app preferences.'
     }
   };
 
@@ -54,21 +69,40 @@
   const historyLimitOptions = [25, 50, 100, 200];
 
   const shortcutList: ReadonlyArray<{ keys: string[]; action: string; scope: string }> = [
-    { keys: ['Ctrl / ⌘', 'S'], action: 'Save active request or environment', scope: 'Global' },
+    { keys: ['Ctrl / ⌘', 'N'], action: 'Open a new HTTP request tab', scope: 'Global' },
+    { keys: ['Ctrl / ⌘', 'S'], action: 'Save active request, environment, or globals', scope: 'Global' },
     { keys: ['Ctrl / ⌘', 'K'], action: 'Focus Collections search', scope: 'Global' },
+    { keys: ['Ctrl / ⌘', 'F'], action: 'Find in response body', scope: 'Response Viewer' },
+    { keys: ['Enter / Shift+Enter'], action: 'Jump to next or previous search match', scope: 'Response Search' },
+    { keys: ['Ctrl / ⌘', 'Shift', ']'], action: 'Expand all JSON blocks', scope: 'Response Viewer' },
+    { keys: ['Ctrl / ⌘', 'Shift', '['], action: 'Collapse all JSON blocks', scope: 'Response Viewer' },
     { keys: ['Enter'], action: 'Send active HTTP request', scope: 'URL Bar' },
-    { keys: ['{{'], action: 'Open environment variable suggestions', scope: 'Request Inputs' },
+    { keys: ['Ctrl', 'Space'], action: 'Open JavaScript IntelliSense suggestions', scope: 'Script Editor' },
+    { keys: ['{{'], action: 'Open environment & global variable suggestions', scope: 'Request Inputs' },
     { keys: ['↑', '↓', 'Tab / Enter'], action: 'Navigate & insert variable suggestion', scope: 'Autocomplete' },
-    { keys: ['Esc'], action: 'Close modal, menu, or clear search', scope: 'Global' }
+    { keys: ['Esc'], action: 'Close modal, menu, search bar, or clear search', scope: 'Global' }
   ];
 
   let storageInfo: StorageInfo | null = null;
+  let mcpStatus: McpBridgeStatus | null = null;
+  let mcpPortInput = '9878';
+  let mcpConfigMode: McpConfigMode = 'bridge';
+  let updatingMcp = false;
+  let mcpPortError: string | null = null;
+  let copiedMcpConfig = false;
   let clearHistoryModalOpen = false;
   let clearingHistory = false;
   let copiedPath = false;
 
   $: sectionMeta = sectionTitles[$activeSettingsSection];
   $: totalRequestsCount = $collections.reduce((sum, col) => sum + col.requests.length, 0);
+  $: mcpSnippet = buildMcpClientConfigJson({
+    executablePath: mcpStatus?.executablePath || 'tireqx',
+    mode: mcpConfigMode,
+    port: mcpStatus?.port ?? (parseBridgePortInput(mcpPortInput) ?? 9878),
+    allowWrite: mcpStatus?.allowWrite ?? true
+  });
+  $: mcpPortDirty = mcpStatus !== null && String(mcpStatus.port) !== mcpPortInput.trim();
 
   /**
    * Loads local SQLite database path and file size metadata from Tauri.
@@ -78,12 +112,112 @@
     storageInfo = await getStorageInfo().catch(() => null);
   }
 
+  /**
+   * Loads the current MCP live bridge status and executable path from the Tauri backend.
+   * @returns {Promise<void>}
+   */
+  async function loadMcpStatus(): Promise<void> {
+    const status = await getMcpBridgeStatus().catch(() => null);
+    mcpStatus = status;
+    if (status) {
+      mcpPortInput = String(status.port);
+      mcpPortError = null;
+    }
+  }
+
+  /**
+   * Persists and applies an MCP live bridge configuration change immediately.
+   * @param {{ enabled?: boolean; port?: number; allowWrite?: boolean }} patch - Fields to update.
+   * @returns {Promise<void>}
+   */
+  async function applyMcpConfig(patch: {
+    enabled?: boolean;
+    port?: number;
+    allowWrite?: boolean;
+  }): Promise<void> {
+    if (!isTauri() || updatingMcp) return;
+    const current = mcpStatus ?? {
+      enabled: false,
+      running: false,
+      port: 9878,
+      allowWrite: true,
+      cliOverride: false,
+      executablePath: 'tireqx',
+      lastError: null
+    };
+
+    const nextPort = patch.port ?? current.port;
+    const nextEnabled = patch.enabled ?? current.enabled;
+    const nextAllowWrite = patch.allowWrite ?? current.allowWrite;
+
+    updatingMcp = true;
+    mcpPortError = null;
+    try {
+      const updated = await updateMcpBridgeConfig({
+        enabled: nextEnabled,
+        port: nextPort,
+        allowWrite: nextAllowWrite
+      });
+      mcpStatus = updated;
+      mcpPortInput = String(updated.port);
+      if (updated.lastError) {
+        showToast({
+          title: 'MCP Bridge failed to start',
+          message: updated.lastError,
+          variant: 'error',
+          durationMs: 4000
+        });
+      } else {
+        showToast({
+          title: updated.running
+            ? `MCP Bridge running on 127.0.0.1:${updated.port}`
+            : 'MCP Bridge stopped',
+          variant: updated.running ? 'success' : 'info',
+          durationMs: 2500
+        });
+      }
+    } catch (err) {
+      mcpPortError = err instanceof Error ? err.message : String(err);
+    } finally {
+      updatingMcp = false;
+    }
+  }
+
+  /**
+   * Validates the edited MCP port input and restarts the bridge on the new port.
+   * @returns {Promise<void>}
+   */
+  async function handleApplyMcpPort(): Promise<void> {
+    const parsed = parseBridgePortInput(mcpPortInput);
+    if (parsed === null || parsed < 1024) {
+      mcpPortError = 'Use a port number between 1024 and 65535.';
+      return;
+    }
+    await applyMcpConfig({ port: parsed });
+  }
+
+  /**
+   * Copies the generated `mcpServers` JSON snippet to the clipboard.
+   * @returns {Promise<void>}
+   */
+  async function copyMcpConfig(): Promise<void> {
+    await navigator.clipboard.writeText(mcpSnippet);
+    copiedMcpConfig = true;
+    showToast({ title: 'MCP config copied', variant: 'success', durationMs: 2000 });
+    setTimeout(() => (copiedMcpConfig = false), 1500);
+  }
+
   onMount(() => {
     void loadStorageInfo();
+    void loadMcpStatus();
   });
 
   $: if ($activeSettingsSection === 'data') {
     void loadStorageInfo();
+  }
+
+  $: if ($activeSettingsSection === 'mcp') {
+    void loadMcpStatus();
   }
 
   /**
@@ -167,12 +301,6 @@
         <Icon name="refresh" size={13} />
         <span>Reset Defaults</span>
       </button>
-      <IconButton
-        icon="x"
-        size={15}
-        title="Close Settings"
-        on:click={closeSettingsView}
-      />
     </div>
   </div>
 
@@ -386,7 +514,7 @@
             <div class="min-w-0 flex-1">
               <div class="text-[13px] font-medium text-text-main">Save Request History</div>
               <div class="text-[12px] text-text-muted">
-                Record sent requests and responses in local SQLite history.
+                Record sent requests and responses in local history.
               </div>
             </div>
             <button
@@ -420,6 +548,151 @@
               {/each}
             </div>
           </div>
+        </div>
+      {:else if $activeSettingsSection === 'mcp'}
+        <div class="config-card py-1">
+          <div class="setting-row">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2">
+                <span class="text-[13px] font-medium text-text-main">Enable Live Bridge</span>
+                {#if mcpStatus?.running}
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-600">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                    Running · 127.0.0.1:{mcpStatus.port}
+                  </span>
+                {:else}
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-bg-surface-subtle text-text-muted">
+                    Stopped
+                  </span>
+                {/if}
+              </div>
+              <div class="text-[12px] text-text-muted mt-0.5">
+                Allow local MCP clients to sync UI tabs, open requests, and run requests inside this window via loopback <code class="font-mono text-[11px]">127.0.0.1</code> (owner-only token).
+              </div>
+              {#if mcpStatus?.cliOverride}
+                <div class="text-[11px] text-primary mt-1">
+                  Currently started via <code class="font-mono">--control {mcpStatus.port}</code> CLI flag. Changing settings here will save and override it.
+                </div>
+              {/if}
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={mcpStatus?.enabled ?? false}
+              aria-label="Toggle MCP live bridge"
+              disabled={!isTauri() || updatingMcp}
+              on:click={() => void applyMcpConfig({ enabled: !(mcpStatus?.enabled ?? false) })}
+              class="toggle-switch {mcpStatus?.enabled ? 'toggle-switch-on' : ''} disabled:opacity-50"
+            >
+              <span class="toggle-thumb {mcpStatus?.enabled ? 'toggle-thumb-on' : ''}"></span>
+            </button>
+          </div>
+
+          <div class="setting-row">
+            <div class="min-w-0 flex-1">
+              <div class="text-[13px] font-medium text-text-main">Control Port</div>
+              <div class="text-[12px] text-text-muted">
+                Localhost TCP port (<code class="font-mono text-[11px]">1024–65535</code>, default <code class="font-mono text-[11px]">9878</code>). Must match <code class="font-mono text-[11px]">--bridge</code> in your MCP client config.
+              </div>
+              {#if mcpPortError}
+                <p class="text-[11px] font-mono text-red-500 mt-1">{mcpPortError}</p>
+              {/if}
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <input
+                type="text"
+                inputmode="numeric"
+                bind:value={mcpPortInput}
+                disabled={!isTauri() || updatingMcp}
+                class="input-box w-24 py-1 px-2.5 text-[12px] font-mono text-right text-text-main"
+              />
+              {#if mcpPortDirty}
+                <button
+                  type="button"
+                  disabled={updatingMcp}
+                  on:click={() => void handleApplyMcpPort()}
+                  class="btn-primary text-[11px] py-1 px-2.5 disabled:opacity-60"
+                >
+                  Apply
+                </button>
+              {/if}
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="min-w-0 flex-1">
+              <div class="text-[13px] font-medium text-text-main">Allow Write &amp; Send</div>
+              <div class="text-[12px] text-text-muted">
+                Permit append-only creation of collections, requests, environments, and <code class="font-mono text-[11px]">send_request</code>. Disable for strict read-only + <code class="font-mono text-[11px]">open_request</code>.
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={mcpStatus?.allowWrite ?? true}
+              aria-label="Toggle MCP allow write and send"
+              disabled={!isTauri() || updatingMcp}
+              on:click={() => void applyMcpConfig({ allowWrite: !(mcpStatus?.allowWrite ?? true) })}
+              class="toggle-switch {(mcpStatus?.allowWrite ?? true) ? 'toggle-switch-on' : ''} disabled:opacity-50"
+            >
+              <span class="toggle-thumb {(mcpStatus?.allowWrite ?? true) ? 'toggle-thumb-on' : ''}"></span>
+            </button>
+          </div>
+        </div>
+
+        {#if mcpStatus?.lastError}
+          <div class="px-3.5 py-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-[12px] text-red-500 font-mono">
+            {mcpStatus.lastError}
+          </div>
+        {/if}
+
+        <div class="config-card space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="text-[13px] font-medium text-text-main">Client Configuration</div>
+              <div class="text-[12px] text-text-muted">
+                Paste into Claude Desktop, Cursor, Antigravity, or any MCP-compatible client.
+              </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <div class="segmented-group">
+                <button
+                  type="button"
+                  on:click={() => (mcpConfigMode = 'bridge')}
+                  class="segmented-btn {mcpConfigMode === 'bridge' ? 'segmented-btn-active' : ''}"
+                >
+                  Live Bridge
+                </button>
+                <button
+                  type="button"
+                  on:click={() => (mcpConfigMode = 'direct')}
+                  class="segmented-btn {mcpConfigMode === 'direct' ? 'segmented-btn-active' : ''}"
+                >
+                  Direct
+                </button>
+              </div>
+
+              <button
+                type="button"
+                on:click={() => void copyMcpConfig()}
+                class="btn-chip text-text-secondary hover:text-text-main"
+              >
+                <Icon
+                  name={copiedMcpConfig ? 'check' : 'copy'}
+                  size={12}
+                  className={copiedMcpConfig ? 'text-emerald-600' : ''}
+                />
+                <span>{copiedMcpConfig ? 'Copied' : 'Copy JSON'}</span>
+              </button>
+            </div>
+          </div>
+
+          <pre class="p-3 rounded-lg border border-border bg-bg-main font-mono text-[12px] text-text-main overflow-x-auto leading-relaxed select-text">{mcpSnippet}</pre>
+
+          <p class="text-[11px] text-text-muted">
+            Secrets, credentials, and JWTs are automatically redacted before any output reaches the AI model. Existing data can never be modified or deleted via MCP.
+          </p>
         </div>
       {:else if $activeSettingsSection === 'shortcuts'}
         <div class="kv-table-wrap">
@@ -482,7 +755,7 @@
         <div class="config-card py-1">
           <div class="setting-row">
             <div class="min-w-0 flex-1">
-              <div class="text-[13px] font-medium text-text-main">Local SQLite Database</div>
+              <div class="text-[13px] font-medium text-text-main">Local Workspace Storage</div>
               <div class="text-[11px] font-mono text-text-muted break-all mt-0.5">
                 {storageInfo ? storageInfo.dbPath : 'Available in Tauri desktop runtime'}
               </div>
@@ -506,7 +779,7 @@
             <div class="min-w-0 flex-1">
               <div class="text-[13px] font-medium text-text-main">Clear Request History</div>
               <div class="text-[12px] text-text-muted">
-                Permanently remove all recorded request execution history from SQLite.
+                Permanently remove all recorded request execution history from local storage.
               </div>
             </div>
             <button

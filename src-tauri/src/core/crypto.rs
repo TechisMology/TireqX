@@ -4,13 +4,14 @@ use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM, NONCE_LEN};
 use ring::rand::{SecureRandom, SystemRandom};
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 
 const ENC_PREFIX: &str = "enc:v1:";
 const KEY_FILE_NAME: &str = ".tireqx.key";
 const KEY_LEN: usize = 32;
 
-/// Managed Tauri state holding the symmetric cipher for sensitive database columns.
-pub struct CryptoState(pub SecretCipher);
+/// Managed Tauri state holding the shared symmetric cipher for sensitive database columns.
+pub struct CryptoState(pub Arc<SecretCipher>);
 
 /// AES-256-GCM cipher backed by a local 256-bit key stored with owner-only permissions.
 pub struct SecretCipher {

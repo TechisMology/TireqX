@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from '$lib/components/ui/Icon.svelte';
+  import Select from '$lib/components/ui/Select.svelte';
   import IconButton from '$lib/components/ui/IconButton.svelte';
   import VariableInput from '$lib/components/ui/VariableInput.svelte';
   import KeyValueTable, { type KeyValueRow } from './KeyValueTable.svelte';
@@ -134,15 +135,13 @@
       </button>
     </div>
   {:else if bodyType === 'raw'}
-    <select
+    <Select
       value={$activeTab?.rawContentType ?? 'text/plain'}
-      on:change={(e) => updateActiveTab({ rawContentType: e.currentTarget.value })}
-      class="btn-chip py-1 text-[12px] outline-none"
-    >
-      {#each RAW_CONTENT_TYPES as rt}
-        <option value={rt.id}>{rt.label}</option>
-      {/each}
-    </select>
+      options={RAW_CONTENT_TYPES.map((rt) => ({ value: rt.id, label: rt.label }))}
+      onChange={(val) => updateActiveTab({ rawContentType: val })}
+      size="sm"
+      className="!w-auto min-w-[130px]"
+    />
   {:else if bodyType === 'form-data'}
     <button
       type="button"

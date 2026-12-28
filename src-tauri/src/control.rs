@@ -16,8 +16,9 @@ use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 const MAX_REQUEST_BYTES: u64 = 4 * 1024 * 1024;
@@ -98,28 +99,93 @@ fn token_matches(given: &str, expected: &str) -> bool {
     digest(&SHA256, given.as_bytes()).as_ref() == digest(&SHA256, expected.as_bytes()).as_ref()
 }
 
-/// Listens on 127.0.0.1:`port` in the background and answers bridge calls with `handler`.
-pub fn start(data_dir: &Path, port: u16, handler: Arc<ToolHandler>) -> Result<(), String> {
+/// Active loopback control listener handle that cleanly stops the thread and removes its token file.
+pub struct ControlServer {
+    port: u16,
+    token_file: PathBuf,
+    shutdown: Arc<AtomicBool>,
+    join_handle: Option<JoinHandle<()>>,
+}
+
+impl ControlServer {
+    /// Returns the localhost port this control server is listening on.
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
+    /// Stops accepting new connections, releases the listening port, and deletes the per-port token file.
+    pub fn stop(&mut self) {
+        if !self.shutdown.swap(true, Ordering::SeqCst) {
+            // Wake up the blocking `TcpListener::accept()` call cleanly.
+            let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, self.port));
+            let _ = TcpStream::connect_timeout(&addr, Duration::from_millis(150));
+        }
+        if let Some(handle) = self.join_handle.take() {
+            let _ = handle.join();
+        }
+        let _ = std::fs::remove_file(&self.token_file);
+    }
+}
+
+impl Drop for ControlServer {
+    /// Ensures the listener stops and removes its token file when dropped.
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+/// Listens on 127.0.0.1:`port` in the background and returns a [`ControlServer`] handle for graceful shutdown.
+pub fn start_server(
+    data_dir: &Path,
+    port: u16,
+    handler: Arc<ToolHandler>,
+) -> Result<ControlServer, String> {
     let listener = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
         .map_err(|e| format!("Failed to listen on control port {port}: {e}"))?;
     let token: Arc<str> = create_token(data_dir, port)?.into();
+    let token_file = token_path(data_dir, port);
     let active = Arc::new(AtomicUsize::new(0));
+    let shutdown = Arc::new(AtomicBool::new(false));
+    let shutdown_loop = shutdown.clone();
 
-    std::thread::spawn(move || {
+    let join_handle = std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
+            if shutdown_loop.load(Ordering::SeqCst) {
+                break;
+            }
             if active.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
                 active.fetch_sub(1, Ordering::SeqCst);
                 continue;
             }
-            let (token, handler, active) = (token.clone(), handler.clone(), active.clone());
+            let (token, handler, active, shutdown_worker) = (
+                token.clone(),
+                handler.clone(),
+                active.clone(),
+                shutdown_loop.clone(),
+            );
             std::thread::spawn(move || {
                 if let Err(e) = answer(stream, &token, handler.as_ref()) {
-                    eprintln!("[TireqX control] {e}");
+                    if !shutdown_worker.load(Ordering::SeqCst) {
+                        eprintln!("[TireqX control] {e}");
+                    }
                 }
                 active.fetch_sub(1, Ordering::SeqCst);
             });
         }
     });
+
+    Ok(ControlServer {
+        port,
+        token_file,
+        shutdown,
+        join_handle: Some(join_handle),
+    })
+}
+
+/// Listens on 127.0.0.1:`port` in the background for the lifetime of the process.
+pub fn start(data_dir: &Path, port: u16, handler: Arc<ToolHandler>) -> Result<(), String> {
+    let server = start_server(data_dir, port, handler)?;
+    std::mem::forget(server);
     Ok(())
 }
 

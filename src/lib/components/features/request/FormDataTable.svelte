@@ -1,7 +1,13 @@
 <script lang="ts">
   import Icon from '$lib/components/ui/Icon.svelte';
   import IconButton from '$lib/components/ui/IconButton.svelte';
+  import Select from '$lib/components/ui/Select.svelte';
   import VariableInput from '$lib/components/ui/VariableInput.svelte';
+
+  const FIELD_TYPE_OPTIONS = [
+    { value: 'text', label: 'Text' },
+    { value: 'file', label: 'File' }
+  ];
   import { emptyFormDataRow } from '$lib/stores/requests';
   import type { FormDataRow } from '$lib/services/tauri';
   import { formatFileSize, readFileAsBase64 } from '$lib/utils/file';
@@ -135,14 +141,13 @@
           </td>
 
           <td class="py-1 px-3">
-            <select
+            <Select
               value={row.fieldType}
-              on:change={(e) => changeFieldType(row.id, e.currentTarget.value as 'text' | 'file')}
-              class="bg-bg-surface-subtle border border-border rounded px-1.5 py-0.5 text-[11px] font-medium text-text-main outline-none cursor-pointer"
-            >
-              <option value="text">Text</option>
-              <option value="file">File</option>
-            </select>
+              options={FIELD_TYPE_OPTIONS}
+              onChange={(val) => changeFieldType(row.id, val as 'text' | 'file')}
+              size="xs"
+              className="!w-[74px]"
+            />
           </td>
 
           <td class="py-1 px-3">

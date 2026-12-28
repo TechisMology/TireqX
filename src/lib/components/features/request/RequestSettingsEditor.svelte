@@ -338,7 +338,7 @@
     <div class="min-w-0 flex-1">
       <div class="text-[13px] font-medium text-text-main">Save to History</div>
       <div class="text-[12px] text-text-muted">
-        Choose whether executions of this request are recorded in local SQLite history.
+        Choose whether executions of this request are recorded in local history.
       </div>
     </div>
 

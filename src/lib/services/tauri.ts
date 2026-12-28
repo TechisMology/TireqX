@@ -59,9 +59,19 @@ export interface RequestSettings {
   saveHistory?: boolean | null;
 }
 
+export interface FolderItem {
+  id: string;
+  collectionId: string;
+  parentId: string | null;
+  name: string;
+  sortOrder: number;
+  createdAt: number;
+}
+
 export interface RequestItem {
   id: string;
   collectionId: string;
+  folderId?: string | null;
   name: string;
   method: string;
   url: string;
@@ -86,6 +96,7 @@ export interface CollectionWithRequests {
   name: string;
   sortOrder: number;
   createdAt: number;
+  folders?: FolderItem[];
   requests: RequestItem[];
 }
 
@@ -94,6 +105,7 @@ export interface EnvironmentVar {
   enabled: boolean;
   key: string;
   value: string;
+  secret?: boolean;
 }
 
 export interface EnvironmentItem {
@@ -101,6 +113,20 @@ export interface EnvironmentItem {
   name: string;
   variables: EnvironmentVar[];
   isActive: boolean;
+  updatedAt: number;
+}
+
+export interface CookieItem {
+  id: string;
+  domain: string;
+  path: string;
+  name: string;
+  value: string;
+  expiresAt?: number | null;
+  secure: boolean;
+  httpOnly: boolean;
+  sameSite: string;
+  hostOnly: boolean;
   updatedAt: number;
 }
 
@@ -127,6 +153,22 @@ export interface HttpRequestPayload {
 export interface StorageInfo {
   dbPath: string;
   dbSizeBytes: number;
+}
+
+export interface McpBridgeConfig {
+  enabled: boolean;
+  port: number;
+  allowWrite: boolean;
+}
+
+export interface McpBridgeStatus {
+  enabled: boolean;
+  running: boolean;
+  port: number;
+  allowWrite: boolean;
+  cliOverride: boolean;
+  executablePath: string;
+  lastError: string | null;
 }
 
 export interface HttpHeader {
@@ -248,6 +290,40 @@ export async function deleteCollection(id: string): Promise<void> {
 }
 
 /**
+ * Creates a nested folder inside a collection (at collection root when `parentId` is `null`).
+ * @param {string} collectionId - Owning collection ID.
+ * @param {string | null} parentId - Optional parent folder ID for multi-level nesting.
+ * @param {string} name - Folder display name.
+ * @returns {Promise<FolderItem>} Created folder record.
+ */
+export async function createFolder(
+  collectionId: string,
+  parentId: string | null,
+  name: string
+): Promise<FolderItem> {
+  return invoke<FolderItem>('create_folder', { collectionId, parentId, name });
+}
+
+/**
+ * Renames a nested folder in SQLite.
+ * @param {string} id - Folder ID to rename.
+ * @param {string} name - New display name for the folder.
+ * @returns {Promise<void>}
+ */
+export async function renameFolder(id: string, name: string): Promise<void> {
+  return invoke('rename_folder', { id, name });
+}
+
+/**
+ * Deletes a nested folder and cascades deletion to its subfolders and requests.
+ * @param {string} id - Folder ID to delete.
+ * @returns {Promise<void>}
+ */
+export async function deleteFolder(id: string): Promise<void> {
+  return invoke('delete_folder', { id });
+}
+
+/**
  * Inserts or updates a saved request in SQLite.
  * @param {RequestItem} request - Full request configuration to persist.
  * @returns {Promise<RequestItem>} Persisted request item with normalized ID.
@@ -313,6 +389,24 @@ export async function deleteEnvironment(id: string): Promise<void> {
 }
 
 /**
+ * Retrieves all workspace global variables from SQLite.
+ * @returns {Promise<EnvironmentVar[]>} List of stored global variables.
+ */
+export async function getGlobalVariables(): Promise<EnvironmentVar[]> {
+  if (!isTauri()) return [];
+  return invoke<EnvironmentVar[]>('get_global_variables');
+}
+
+/**
+ * Persists workspace global variables to SQLite with encryption at rest.
+ * @param {EnvironmentVar[]} variables - Full list of global variables to save.
+ * @returns {Promise<EnvironmentVar[]>} Persisted global variables list.
+ */
+export async function saveGlobalVariables(variables: EnvironmentVar[]): Promise<EnvironmentVar[]> {
+  return invoke<EnvironmentVar[]>('save_global_variables', { variables });
+}
+
+/**
  * Fetches recent HTTP request history entries from SQLite.
  * @param {number} [limit=50] - Maximum number of history entries to return.
  * @returns {Promise<HistoryItem[]>} Ordered list of history records (newest first).
@@ -332,6 +426,43 @@ export async function clearHistory(): Promise<void> {
 }
 
 /**
+ * Fetches all non-expired cookies from the local encrypted Cookie Jar.
+ * @returns {Promise<CookieItem[]>} Ordered list of stored cookies.
+ */
+export async function getCookies(): Promise<CookieItem[]> {
+  if (!isTauri()) return [];
+  return invoke<CookieItem[]>('get_cookies');
+}
+
+/**
+ * Inserts or updates a cookie in the local encrypted Cookie Jar.
+ * @param {CookieItem} cookie - Cookie record to persist.
+ * @returns {Promise<CookieItem>} Saved cookie with canonical ID.
+ */
+export async function saveCookie(cookie: CookieItem): Promise<CookieItem> {
+  return invoke<CookieItem>('save_cookie', { cookie });
+}
+
+/**
+ * Deletes a single cookie from the Cookie Jar by ID.
+ * @param {string} id - Cookie ID to remove.
+ * @returns {Promise<void>}
+ */
+export async function deleteCookie(id: string): Promise<void> {
+  return invoke('delete_cookie', { id });
+}
+
+/**
+ * Clears all stored cookies, or only cookies belonging to a specific domain.
+ * @param {string | null} [domain] - Optional domain filter (`null`/`undefined` clears all domains).
+ * @returns {Promise<void>}
+ */
+export async function clearCookies(domain?: string | null): Promise<void> {
+  if (!isTauri()) return;
+  return invoke('clear_cookies', { domain: domain ?? null });
+}
+
+/**
  * Writes an exported text file into the user's Downloads directory via Tauri.
  * @param {string} fileName - Target file name (e.g. `collection.postman_collection.json`).
  * @param {string} content - Serialized file contents to write.
@@ -348,6 +479,24 @@ export async function saveExportFile(fileName: string, content: string): Promise
 export async function getStorageInfo(): Promise<StorageInfo | null> {
   if (!isTauri()) return null;
   return invoke<StorageInfo>('get_storage_info');
+}
+
+/**
+ * Retrieves the current runtime status and saved settings of the desktop MCP live bridge.
+ * @returns {Promise<McpBridgeStatus | null>} Current MCP bridge status, or `null` outside Tauri.
+ */
+export async function getMcpBridgeStatus(): Promise<McpBridgeStatus | null> {
+  if (!isTauri()) return null;
+  return invoke<McpBridgeStatus>('get_mcp_bridge_status');
+}
+
+/**
+ * Saves updated MCP bridge settings and starts, stops, or restarts the loopback listener immediately.
+ * @param {McpBridgeConfig} config - Desired bridge enabled state, localhost port, and write flag.
+ * @returns {Promise<McpBridgeStatus>} Updated runtime bridge status after applying changes.
+ */
+export async function updateMcpBridgeConfig(config: McpBridgeConfig): Promise<McpBridgeStatus> {
+  return invoke<McpBridgeStatus>('update_mcp_bridge_config', { config });
 }
 
 /**
@@ -420,6 +569,19 @@ export async function isWindowMaximized(): Promise<boolean> {
   if (!isTauri()) return false;
   try {
     return await getCurrentWindow().isMaximized();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Checks whether the current Tauri desktop window is in native fullscreen mode.
+ * @returns {Promise<boolean>} True when the window is currently fullscreen.
+ */
+export async function isWindowFullscreen(): Promise<boolean> {
+  if (!isTauri()) return false;
+  try {
+    return await getCurrentWindow().isFullscreen();
   } catch {
     return false;
   }

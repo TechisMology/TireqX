@@ -1,11 +1,15 @@
 <script lang="ts">
   import Icon from '$lib/components/ui/Icon.svelte';
   import { flattenJsonLines, type JsonLine, type JsonValueType } from '$lib/utils/json';
+  import { splitLineSegments, type SearchMatch } from '$lib/utils/responseSearch';
 
   export let value: unknown;
+  export let lines: JsonLine[] | null = null;
   export let wrapLines: boolean = false;
   export let fontSize: number = 13;
   export let collapsedPaths: Set<string> = new Set();
+  export let matchesByLine: Map<number, SearchMatch[]> = new Map();
+  export let activeMatchIndex: number = -1;
 
   interface VisibleJsonLine extends JsonLine {
     isCollapsed: boolean;
@@ -18,19 +22,19 @@
     null: 'json-null'
   };
 
-  $: allLines = flattenJsonLines(value);
+  $: allLines = lines ?? flattenJsonLines(value);
   $: visibleLines = buildVisibleLines(allLines, collapsedPaths);
 
   /**
    * Filters flattened JSON lines by skipping descendants of collapsed object/array paths.
-   * @param {JsonLine[]} lines - Complete flattened JSON line array.
+   * @param {JsonLine[]} sourceLines - Complete flattened JSON line array.
    * @param {Set<string>} collapsed - Set of currently collapsed JSON paths.
    * @returns {VisibleJsonLine[]} Lines visible in the current fold state.
    */
-  function buildVisibleLines(lines: JsonLine[], collapsed: Set<string>): VisibleJsonLine[] {
+  function buildVisibleLines(sourceLines: JsonLine[], collapsed: Set<string>): VisibleJsonLine[] {
     const out: VisibleJsonLine[] = [];
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
+    for (let i = 0; i < sourceLines.length; i++) {
+      const line = sourceLines[i];
       if (line.kind === 'open' && collapsed.has(line.path) && line.closeIndex !== undefined) {
         out.push({ ...line, isCollapsed: true });
         i = line.closeIndex;
@@ -83,7 +87,10 @@
 
 <div class="json-viewer" style="font-size: {fontSize}px;">
   {#each visibleLines as line (line.lineNumber)}
-    <div class="json-line">
+    {@const lineMatches = matchesByLine.get(line.lineNumber - 1)}
+    {@const keyText = line.keyName !== undefined ? JSON.stringify(line.keyName) : ''}
+    {@const valOffset = line.keyName !== undefined ? keyText.length + 2 : 0}
+    <div class="json-line" data-line-index={line.lineNumber - 1}>
       <div class="json-gutter">
         <span>{line.lineNumber}</span>
         {#if line.kind === 'open'}
@@ -106,22 +113,25 @@
         style="padding-left: {line.depth * 16}px;"
       >
         {#if line.keyName !== undefined}
-          <span class="json-key">{JSON.stringify(line.keyName)}</span><span class="json-bracket">: </span>
+          <span class="json-key">{#each splitLineSegments(keyText, lineMatches, activeMatchIndex, 0) as seg}{#if seg.isMatch}<mark class={seg.isActive ? 'search-match-active' : 'search-match'} data-active-match={seg.isActive ? 'true' : undefined}>{seg.text}</mark>{:else}{seg.text}{/if}{/each}</span><span class="json-bracket">{#each splitLineSegments(': ', lineMatches, activeMatchIndex, keyText.length) as seg}{#if seg.isMatch}<mark class={seg.isActive ? 'search-match-active' : 'search-match'} data-active-match={seg.isActive ? 'true' : undefined}>{seg.text}</mark>{:else}{seg.text}{/if}{/each}</span>
         {/if}
 
         {#if line.kind === 'open'}
-          <span class="json-bracket">{line.openBracket}</span>{#if line.isCollapsed}<button
+          <span class="json-bracket">{#each splitLineSegments(line.openBracket ?? '', lineMatches, activeMatchIndex, valOffset) as seg}{#if seg.isMatch}<mark class={seg.isActive ? 'search-match-active' : 'search-match'} data-active-match={seg.isActive ? 'true' : undefined}>{seg.text}</mark>{:else}{seg.text}{/if}{/each}</span>{#if line.isCollapsed}<button
               type="button"
               on:click={() => togglePath(line.path)}
               class="json-summary"
               title="Click to expand"
             >...{line.closeBracket}{line.hasComma ? ',' : ''} // {line.summary}</button>{/if}
         {:else if line.kind === 'empty'}
-          <span class="json-bracket">{line.openBracket}{line.closeBracket}{line.hasComma ? ',' : ''}</span>
+          {@const emptyText = `${line.openBracket ?? ''}${line.closeBracket ?? ''}${line.hasComma ? ',' : ''}`}
+          <span class="json-bracket">{#each splitLineSegments(emptyText, lineMatches, activeMatchIndex, valOffset) as seg}{#if seg.isMatch}<mark class={seg.isActive ? 'search-match-active' : 'search-match'} data-active-match={seg.isActive ? 'true' : undefined}>{seg.text}</mark>{:else}{seg.text}{/if}{/each}</span>
         {:else if line.kind === 'close'}
-          <span class="json-bracket">{line.closeBracket}{line.hasComma ? ',' : ''}</span>
+          {@const closeText = `${line.closeBracket ?? ''}${line.hasComma ? ',' : ''}`}
+          <span class="json-bracket">{#each splitLineSegments(closeText, lineMatches, activeMatchIndex, 0) as seg}{#if seg.isMatch}<mark class={seg.isActive ? 'search-match-active' : 'search-match'} data-active-match={seg.isActive ? 'true' : undefined}>{seg.text}</mark>{:else}{seg.text}{/if}{/each}</span>
         {:else if line.valueType}
-          <span class={valueClassMap[line.valueType]}>{line.primitiveText}</span>{#if line.hasComma}<span class="json-bracket">,</span>{/if}
+          {@const primText = line.primitiveText ?? ''}
+          <span class={valueClassMap[line.valueType]}>{#each splitLineSegments(primText, lineMatches, activeMatchIndex, valOffset) as seg}{#if seg.isMatch}<mark class={seg.isActive ? 'search-match-active' : 'search-match'} data-active-match={seg.isActive ? 'true' : undefined}>{seg.text}</mark>{:else}{seg.text}{/if}{/each}</span>{#if line.hasComma}<span class="json-bracket">{#each splitLineSegments(',', lineMatches, activeMatchIndex, valOffset + primText.length) as seg}{#if seg.isMatch}<mark class={seg.isActive ? 'search-match-active' : 'search-match'} data-active-match={seg.isActive ? 'true' : undefined}>{seg.text}</mark>{:else}{seg.text}{/if}{/each}</span>{/if}
         {/if}
       </div>
     </div>

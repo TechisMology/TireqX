@@ -1,14 +1,21 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import Icon from '$lib/components/ui/Icon.svelte';
   import IconButton from '$lib/components/ui/IconButton.svelte';
+  import Modal from '$lib/components/ui/Modal.svelte';
   import ResizeHandle from '$lib/components/ui/ResizeHandle.svelte';
   import CollectionsPanel from '$lib/components/features/collections/CollectionsPanel.svelte';
+  import ImportCollectionModal from '$lib/components/features/collections/ImportCollectionModal.svelte';
   import HistoryPanel from '$lib/components/features/history/HistoryPanel.svelte';
   import EnvironmentsPanel from '$lib/components/features/environments/EnvironmentsPanel.svelte';
+  import ImportEnvironmentModal from '$lib/components/features/environments/ImportEnvironmentModal.svelte';
   import SettingsPanel from '$lib/components/features/settings/SettingsPanel.svelte';
+  import type { CollectionWithRequests } from '$lib/services/tauri';
   import {
     addRequestTab,
+    createNewCollection,
+    createNewEnvironment,
+    openRequestInTab,
     openSettingsView,
     sidebarDrawerOpen,
     sidebarTab,
@@ -29,8 +36,27 @@
   let startWidth = DEFAULT_DRAWER_WIDTH;
   let isResizing = false;
 
+  let quickMenuOpen = false;
+  let quickMenuPos = { x: 60, y: 48 };
+  let quickBtnWrapEl: HTMLDivElement | undefined;
+  let quickMenuEl: HTMLDivElement | undefined;
+
+  let createKind: 'collection' | 'environment' | null = null;
+  let createModalOpen = false;
+  let createName = '';
+  let creating = false;
+  let createInputEl: HTMLInputElement | undefined;
+
+  let importCollectionOpen = false;
+  let importEnvironmentOpen = false;
+
   $: isDark =
     $appSettings.theme === 'system' ? systemDark : isDarkThemeActive($appSettings.theme);
+
+  $: if (!createModalOpen) {
+    createKind = null;
+    createName = '';
+  }
 
   /**
    * Clamps a candidate drawer width within the allowed pixel bounds.
@@ -86,23 +112,164 @@
     }
   }
 
-  function handleResizeStart() {
+  /**
+   * Toggles the Quick Create popover menu anchored beside the sidebar `+` button.
+   * @returns {void}
+   */
+  function toggleQuickMenu(): void {
+    if (quickMenuOpen) {
+      quickMenuOpen = false;
+      return;
+    }
+    if (quickBtnWrapEl) {
+      const rect = quickBtnWrapEl.getBoundingClientRect();
+      quickMenuPos = {
+        x: Math.min(rect.right + 8, window.innerWidth - 230),
+        y: Math.max(8, Math.min(rect.top, window.innerHeight - 240))
+      };
+    }
+    quickMenuOpen = true;
+  }
+
+  /**
+   * Opens a new blank HTTP request tab from the Quick Create menu.
+   * @returns {void}
+   */
+  function handleQuickNewRequest(): void {
+    quickMenuOpen = false;
+    addRequestTab();
+  }
+
+  /**
+   * Opens the Quick Create modal for a new collection or environment and focuses its name input.
+   * @param {'collection' | 'environment'} kind - Resource type to create.
+   * @returns {Promise<void>}
+   */
+  async function openQuickCreateModal(kind: 'collection' | 'environment'): Promise<void> {
+    quickMenuOpen = false;
+    createKind = kind;
+    createName = '';
+    createModalOpen = true;
+    await tick();
+    createInputEl?.focus();
+  }
+
+  /**
+   * Creates the requested collection or environment from the Quick Create modal.
+   * @returns {Promise<void>}
+   */
+  async function handleQuickCreateSubmit(): Promise<void> {
+    if (!createKind || !createName.trim() || creating) return;
+    creating = true;
+    try {
+      if (createKind === 'collection') {
+        await createNewCollection(createName);
+        sidebarTab.set('collections');
+        sidebarDrawerOpen.set(true);
+      } else {
+        await createNewEnvironment(createName);
+        sidebarTab.set('environments');
+        sidebarDrawerOpen.set(true);
+      }
+      createModalOpen = false;
+    } finally {
+      creating = false;
+    }
+  }
+
+  /**
+   * Opens the Import Collection / cURL modal from the Quick Create menu.
+   * @returns {void}
+   */
+  function handleQuickImportCollection(): void {
+    quickMenuOpen = false;
+    importCollectionOpen = true;
+  }
+
+  /**
+   * Opens the Import Environment modal from the Quick Create menu.
+   * @returns {void}
+   */
+  function handleQuickImportEnvironment(): void {
+    quickMenuOpen = false;
+    importEnvironmentOpen = true;
+  }
+
+  /**
+   * Shows the Collections panel and opens the first request after a collection is imported.
+   * @param {CollectionWithRequests} col - Newly imported collection record.
+   * @returns {void}
+   */
+  function handleQuickCollectionImported(col: CollectionWithRequests): void {
+    sidebarTab.set('collections');
+    sidebarDrawerOpen.set(true);
+    if (col.requests.length > 0) {
+      openRequestInTab(col.requests[0]);
+    }
+  }
+
+  /**
+   * Dismisses the Quick Create menu when clicking outside of it.
+   * @param {PointerEvent} e - Window pointerdown event.
+   * @returns {void}
+   */
+  function handleWindowPointerDown(e: PointerEvent): void {
+    if (!quickMenuOpen) return;
+    const target = e.target as Node;
+    if (
+      quickMenuEl &&
+      !quickMenuEl.contains(target) &&
+      (!quickBtnWrapEl || !quickBtnWrapEl.contains(target))
+    ) {
+      quickMenuOpen = false;
+    }
+  }
+
+  /**
+   * Dismisses the Quick Create menu when pressing Escape.
+   * @param {KeyboardEvent} e - Window keydown event.
+   * @returns {void}
+   */
+  function handleWindowKeydown(e: KeyboardEvent): void {
+    if (quickMenuOpen && e.key === 'Escape') {
+      quickMenuOpen = false;
+    }
+  }
+
+  /**
+   * Begins dragging to resize the sidebar drawer width.
+   * @returns {void}
+   */
+  function handleResizeStart(): void {
     isResizing = true;
     startWidth = drawerWidth;
     document.body.style.cursor = 'col-resize';
   }
 
-  function handleResize(delta: number) {
+  /**
+   * Applies horizontal pointer delta while resizing the sidebar drawer.
+   * @param {number} delta - Horizontal drag delta in pixels.
+   * @returns {void}
+   */
+  function handleResize(delta: number): void {
     drawerWidth = clampWidth(startWidth + delta);
   }
 
-  function handleResizeEnd() {
+  /**
+   * Finalizes sidebar drawer resizing and persists the width to local storage.
+   * @returns {void}
+   */
+  function handleResizeEnd(): void {
     isResizing = false;
     document.body.style.cursor = '';
     localStorage.setItem('drawerWidth', String(drawerWidth));
   }
 
-  function resetDrawerWidth() {
+  /**
+   * Resets the sidebar drawer width to its default size on double-click.
+   * @returns {void}
+   */
+  function resetDrawerWidth(): void {
     drawerWidth = DEFAULT_DRAWER_WIDTH;
     localStorage.setItem('drawerWidth', String(drawerWidth));
   }
@@ -115,19 +282,22 @@
   ];
 </script>
 
+<svelte:window on:pointerdown={handleWindowPointerDown} on:keydown={handleWindowKeydown} />
+
 <aside class="flex h-full select-none">
   <!-- Primary Navigation Rail -->
   <div class="nav-rail">
     <div>
-      <IconButton
-        icon="plus"
-        size={17}
-        variant="primary"
-        on:click={addRequestTab}
-        title="New Request (⌘N)"
-        ariaLabel="New Request"
-        className="mb-4"
-      />
+      <div bind:this={quickBtnWrapEl} class="mb-4">
+        <IconButton
+          icon="plus"
+          size={17}
+          variant="primary"
+          on:click={toggleQuickMenu}
+          title="Quick Create (Request, Collection, Environment, Import)"
+          ariaLabel="Quick Create"
+        />
+      </div>
 
       <nav class="flex flex-col gap-1">
         {#each navItems as item}
@@ -181,3 +351,131 @@
     </div>
   {/if}
 </aside>
+
+{#if quickMenuOpen}
+  <div
+    bind:this={quickMenuEl}
+    role="menu"
+    aria-label="Quick Create"
+    class="context-menu min-w-[216px]"
+    style="left: {quickMenuPos.x}px; top: {quickMenuPos.y}px;"
+  >
+    <div class="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-text-muted">
+      Create New
+    </div>
+
+    <button
+      type="button"
+      role="menuitem"
+      on:click={handleQuickNewRequest}
+      class="dropdown-item"
+    >
+      <span class="flex items-center gap-2">
+        <Icon name="send" size={13} className="text-primary shrink-0" />
+        <span>HTTP Request</span>
+      </span>
+      <span class="kbd-badge">Ctrl+N</span>
+    </button>
+
+    <button
+      type="button"
+      role="menuitem"
+      on:click={() => void openQuickCreateModal('collection')}
+      class="dropdown-item justify-start"
+    >
+      <Icon name="folder-plus" size={13} className="text-text-muted shrink-0" />
+      <span>Collection</span>
+    </button>
+
+    <button
+      type="button"
+      role="menuitem"
+      on:click={() => void openQuickCreateModal('environment')}
+      class="dropdown-item justify-start"
+    >
+      <Icon name="box" size={13} className="text-text-muted shrink-0" />
+      <span>Environment</span>
+    </button>
+
+    <div class="dropdown-divider"></div>
+
+    <div class="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-text-muted">
+      Import
+    </div>
+
+    <button
+      type="button"
+      role="menuitem"
+      on:click={handleQuickImportCollection}
+      class="dropdown-item justify-start"
+    >
+      <Icon name="import" size={13} className="text-text-muted shrink-0" />
+      <span>Collection or cURL</span>
+    </button>
+
+    <button
+      type="button"
+      role="menuitem"
+      on:click={handleQuickImportEnvironment}
+      class="dropdown-item justify-start"
+    >
+      <Icon name="upload" size={13} className="text-text-muted shrink-0" />
+      <span>Environment JSON</span>
+    </button>
+  </div>
+{/if}
+
+<Modal
+  bind:open={createModalOpen}
+  title={createKind === 'environment' ? 'New Environment' : 'New Collection'}
+>
+  <form id="sidebar-quick-create-form" on:submit|preventDefault={handleQuickCreateSubmit} class="space-y-3">
+    <div class="flex flex-col gap-1.5">
+      <label for="sidebar-quick-create-name" class="text-[12px] font-medium text-text-secondary">
+        {createKind === 'environment' ? 'Environment Name' : 'Collection Name'}
+      </label>
+      <div class="input-box">
+        <Icon
+          name={createKind === 'environment' ? 'box' : 'folder'}
+          size={14}
+          className="text-text-muted shrink-0"
+        />
+        <input
+          bind:this={createInputEl}
+          id="sidebar-quick-create-name"
+          type="text"
+          bind:value={createName}
+          placeholder={createKind === 'environment'
+            ? 'e.g. Local, Staging, Production'
+            : 'e.g. Auth Service, Payments API'}
+          class="input-base w-full text-[13px]"
+        />
+      </div>
+    </div>
+  </form>
+
+  <svelte:fragment slot="footer">
+    <button
+      type="button"
+      on:click={() => (createModalOpen = false)}
+      disabled={creating}
+      class="btn-secondary text-[12px] py-1.5 px-3"
+    >
+      Cancel
+    </button>
+    <button
+      type="submit"
+      form="sidebar-quick-create-form"
+      disabled={!createName.trim() || creating}
+      class="btn-primary text-[12px] py-1.5 px-4 disabled:opacity-60"
+    >
+      {creating ? 'Creating...' : 'Create'}
+    </button>
+  </svelte:fragment>
+</Modal>
+
+<ImportCollectionModal
+  bind:open={importCollectionOpen}
+  onImported={handleQuickCollectionImported}
+/>
+<ImportEnvironmentModal bind:open={importEnvironmentOpen} />
